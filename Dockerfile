@@ -2,6 +2,7 @@
 FROM python:3.10-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    libgl1 \
     libglib2.0-0 \
     fonts-tlwg-garuda \
     && rm -rf /var/lib/apt/lists/*
@@ -20,18 +21,24 @@ ENV HOME=/home/user \
 WORKDIR $HOME/app
 
 COPY --chown=user requirements.txt .
-# Use CPU-only PyTorch + headless OpenCV to save ~1.5GB of disk space
+
+# 1. Force CPU-only PyTorch (use --index-url so PyPI never pulls huge CUDA wheels)
 RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu \
-        torch torchvision && \
-    sed 's/opencv-python>=/opencv-python-headless>=/' requirements.txt > requirements.docker.txt && \
-    pip install --no-cache-dir -r requirements.docker.txt && \
+    pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu \
+        torch torchvision
+
+# 2. Install remaining deps using prebuilt wheels + headless OpenCV (skip lapx compile; scipy handles ByteTrack)
+RUN grep -v '^lapx' requirements.txt | \
+    sed 's/^opencv-python.*/opencv-python-headless>=4.10.0/' > requirements.docker.txt && \
+    pip install --no-cache-dir --prefer-binary -r requirements.docker.txt && \
+    pip uninstall -y opencv-python || true && \
+    pip install --no-cache-dir --force-reinstall --no-deps opencv-python-headless && \
     rm -f requirements.docker.txt
 
 COPY --chown=user download_models.py export_onnx.py api.py ./
 COPY --chown=user thai_alpr ./thai_alpr
 
-# Download only fast CPU models, export to ONNX, and clean HF cache to keep image slim
+# 3. Download fast CPU models, export to ONNX, and remove cache
 RUN python -c "import os, shutil; from huggingface_hub import hf_hub_download; os.makedirs('models', exist_ok=True); \
     [shutil.copy2(hf_hub_download(repo_id=r, repo_type=t, filename=f), d) for r,t,f,d in [ \
       ('Rattatammanoon/hurricane-od-thai-plate-detector','model','HurricaneOD_beta.pt','models/hurricane_plate_detector.pt'), \

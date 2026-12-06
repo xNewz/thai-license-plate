@@ -266,15 +266,17 @@ async def detect_image(
         dets = _image_pipeline.process_frame(img, return_debug=debug)
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
-    background_tasks.add_task(
-        quota_manager.record_usage,
-        auth,
-        "/detect/image",
-        len(dets),
-        elapsed_ms,
-        1,
-        200,
-    )
+    charged = 1 if len(dets) > 0 else 0
+    if charged > 0:
+        background_tasks.add_task(
+            quota_manager.record_usage,
+            auth,
+            "/detect/image",
+            len(dets),
+            elapsed_ms,
+            charged,
+            200,
+        )
 
     if annotated:
         vis = _renderer.draw(img, dets, fps=1000.0 / max(1e-3, elapsed_ms), device=_image_pipeline.device, total_logged=len(dets))
@@ -287,7 +289,8 @@ async def detect_image(
         "count": len(dets),
         "inference_ms": round(elapsed_ms, 2),
         "device": _image_pipeline.device,
-        "quota_remaining": max(0, auth.quota_limit - auth.quota_used - 1) if not auth.is_local_bypass else None,
+        "charged": charged,
+        "quota_remaining": max(0, auth.quota_limit - auth.quota_used - charged) if not auth.is_local_bypass else None,
         "detections": [_det_to_dict(d, include_debug=debug) for d in dets],
     }
 
@@ -363,20 +366,24 @@ async def detect_video(
             cap.release()
 
         total_s = max(1e-6, time.perf_counter() - t0)
-        background_tasks.add_task(
-            quota_manager.record_usage,
-            auth,
-            "/detect/video",
-            len(tracks),
-            total_s * 1000.0,
-            max(1, frames_processed // 10),
-            200,
-        )
+        # Charge only when plates are actually detected (1 credit per unique tracked plate)
+        charged = len(tracks)
+        if charged > 0:
+            background_tasks.add_task(
+                quota_manager.record_usage,
+                auth,
+                "/detect/video",
+                len(tracks),
+                total_s * 1000.0,
+                charged,
+                200,
+            )
         return {
             "frames_processed": frames_processed,
             "processing_seconds": round(total_s, 3),
             "avg_fps": round(frames_processed / total_s, 2),
             "unique_plates": len(tracks),
+            "charged": charged,
             "plates": list(tracks.values()),
         }
     finally:
@@ -390,17 +397,29 @@ async def websocket_stream(
     plate_conf: float = 0.35,
     reader_conf: float = 0.25,
     api_key: Optional[str] = None,
+    token: Optional[str] = None,
 ):
-    """Real-time WebSocket endpoint: send binary JPEG frames, receive JSON detections."""
-    key = api_key or websocket.headers.get("x-api-key")
+    """Real-time WebSocket endpoint: send binary JPEG frames, receive JSON detections.
+
+    Auth: pass ?token=st_... (safe for browsers) or Header X-API-Key / ?api_key=... (Pro/Business).
+    Billing: charges 1 request credit on frame 1 and every 10 frames thereafter.
+    """
+    import asyncio
+
     try:
-        auth = quota_manager.verify_api_key(key, require_video=True)
+        if token:
+            auth, _ = quota_manager.verify_stream_token(token)
+        else:
+            key = api_key or websocket.headers.get("x-api-key")
+            auth = quota_manager.verify_api_key(key, require_video=True)
     except HTTPException as exc:
         await websocket.close(code=4401, reason=exc.detail)
         return
 
     await websocket.accept()
     pipe = _new_tracking_pipeline(plate_conf=plate_conf, reader_conf=reader_conf)
+    session_charged = 0
+    charged_tracks: set = set()
     try:
         while True:
             data = await websocket.receive_bytes()
@@ -410,14 +429,50 @@ async def websocket_stream(
                 await websocket.send_json({"error": "Invalid JPEG frame"})
                 continue
 
+            # Stop stream if monthly quota is exhausted
+            if not auth.is_local_bypass and (auth.quota_used + session_charged) >= auth.quota_limit:
+                await websocket.send_json({"error": "Monthly quota exceeded. Please upgrade your package."})
+                await websocket.close(code=4402, reason="Monthly quota exceeded")
+                return
+
             t0 = time.perf_counter()
             with _infer_lock:
                 dets = pipe.process_frame(frame)
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
+            # Charge ONLY when a new plate is detected (1 credit per unique tracked plate; empty frames = 0)
+            new_hits = 0
+            for d in dets:
+                if d.track_id >= 0:
+                    if d.track_id not in charged_tracks:
+                        charged_tracks.add(d.track_id)
+                        new_hits += 1
+                else:
+                    new_hits += 1
+
+            if new_hits > 0:
+                session_charged += new_hits
+                asyncio.create_task(
+                    asyncio.to_thread(
+                        quota_manager.record_usage,
+                        auth,
+                        "/ws/stream",
+                        len(dets),
+                        elapsed_ms,
+                        new_hits,
+                        200,
+                    )
+                )
+
             await websocket.send_json({
                 "frame": pipe.frame_idx,
                 "inference_ms": round(elapsed_ms, 2),
+                "charged": new_hits,
+                "quota_remaining": (
+                    max(0, auth.quota_limit - auth.quota_used - session_charged)
+                    if not auth.is_local_bypass
+                    else None
+                ),
                 "count": len(dets),
                 "detections": [_det_to_dict(d) for d in dets],
             })
@@ -497,9 +552,12 @@ def mjpeg_stream(
 
     def _gen() -> Generator[bytes, None, None]:
         fps_ema = 0.0
-        frames_sent = 0
+        session_charged = 0
+        charged_tracks: set = set()
         try:
             while True:
+                if not auth.is_local_bypass and (auth.quota_used + session_charged) >= auth.quota_limit:
+                    break
                 ok, frame = cap.read()
                 if not ok:
                     break
@@ -509,16 +567,25 @@ def mjpeg_stream(
                 dt = max(1e-6, time.perf_counter() - t0)
                 inst_fps = 1.0 / dt
                 fps_ema = inst_fps if fps_ema == 0.0 else (0.85 * fps_ema + 0.15 * inst_fps)
-                frames_sent += 1
 
-                # Charge 1 request credit every 30 streamed frames
-                if frames_sent % 30 == 1:
+                # Charge ONLY when a new plate is detected (1 credit per unique tracked plate)
+                new_hits = 0
+                for d in dets:
+                    if d.track_id >= 0:
+                        if d.track_id not in charged_tracks:
+                            charged_tracks.add(d.track_id)
+                            new_hits += 1
+                    else:
+                        new_hits += 1
+
+                if new_hits > 0:
+                    session_charged += new_hits
                     quota_manager.record_usage(
                         auth,
                         "/stream/mjpeg",
                         len(dets),
                         dt * 1000.0,
-                        cost=1,
+                        cost=new_hits,
                         status_code=200,
                     )
 

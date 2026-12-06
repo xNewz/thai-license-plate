@@ -54,7 +54,9 @@ def _resolve_weights(weights_path: str, device: str) -> Tuple[str, Optional[int]
     if device == "cpu" and p.suffix == ".pt":
         onnx_p = p.with_suffix(".onnx")
         if onnx_p.exists():
-            if "plate_detector" in p.stem and "hurricane" not in p.stem and "sompote" not in p.stem:
+            if "plate_reader" in p.stem or (
+                "plate_detector" in p.stem and "hurricane" not in p.stem and "sompote" not in p.stem
+            ):
                 return str(onnx_p), 640, task
             return str(onnx_p), 480, task
     return weights_path, None, task

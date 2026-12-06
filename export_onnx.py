@@ -13,8 +13,8 @@ EXPORTS = [
     ("models/plate_detector.pt", 640),
     ("models/hurricane_plate_detector.pt", 480),
     ("models/sompote_plate_detector.pt", 480),
-    ("models/plate_reader.pt", 480),
-    ("models/plate_reader_v2.pt", 480),
+    ("models/plate_reader.pt", 640),
+    ("models/plate_reader_v2.pt", 640),
 ]
 
 

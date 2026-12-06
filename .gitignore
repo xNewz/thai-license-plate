@@ -21,6 +21,8 @@ models/_hf_cache/
 # Runtime logs, crops, and test/media outputs
 logs/
 test_output/
+training/dataset/
+training/runs/
 *.mp4
 *.avi
 *.mov

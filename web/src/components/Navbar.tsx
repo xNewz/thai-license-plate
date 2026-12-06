@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
   BookOpen,
+  Camera,
   Car,
   CreditCard,
   LayoutDashboard,
@@ -97,6 +98,17 @@ export function Navbar() {
               Pricing
             </Link>
             <Link
+              href="/live"
+              className={cn(
+                "rounded-md px-3 py-1.5 transition-colors",
+                pathname === "/live"
+                  ? "text-foreground font-medium"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              Live Camera
+            </Link>
+            <Link
               href="/docs"
               className={cn(
                 "rounded-md px-3 py-1.5 transition-colors",
@@ -155,6 +167,10 @@ export function Navbar() {
                   <DropdownMenuItem onClick={() => router.push("/dashboard")}>
                     <LayoutDashboard className="h-4 w-4 text-muted-foreground" />
                     Dashboard
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => router.push("/live")}>
+                    <Camera className="h-4 w-4 text-muted-foreground" />
+                    Live Camera
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => router.push("/dashboard?buy=pro")}>
                     <CreditCard className="h-4 w-4 text-muted-foreground" />

@@ -26,10 +26,16 @@ import time
 
 import cv2
 import numpy as np
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import BackgroundTasks, Depends, FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
+from thai_alpr.auth_quota import (
+    AuthContext,
+    quota_manager,
+    require_image_api_key,
+    require_video_api_key,
+)
 from thai_alpr.pipeline import PlateDetection, ThaiALPRPipeline
 from thai_alpr.renderer import ThaiPlateRenderer
 
@@ -148,16 +154,51 @@ def health() -> Dict[str, Any]:
         "detector": DETECTOR_WEIGHTS,
         "reader": READER_WEIGHTS,
         "num_reader_classes": len(_image_pipeline.reader.names),
+        "auth_enabled": quota_manager.enabled,
     }
+
+
+@app.post("/demo/detect")
+async def demo_detect_image(
+    request: Request,
+    file: UploadFile = File(..., description="Public playground image (rate limited)"),
+):
+    """Public rate-limited demo endpoint for the landing page live playground."""
+    assert _image_pipeline is not None and _renderer is not None
+    client_ip = request.client.host if request.client else "unknown"
+    quota_manager.check_rate_limit(client_ip, limit_per_min=8, is_demo=True)
+
+    raw = await file.read()
+    img = _decode_image_bytes(raw)
+    t0 = time.perf_counter()
+    with _infer_lock:
+        _image_pipeline.plate_conf = 0.35
+        _image_pipeline.reader_conf = 0.25
+        dets = _image_pipeline.process_frame(img)
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+
+    vis = _renderer.draw(img, dets, fps=1000.0 / max(1e-3, elapsed_ms), device=_image_pipeline.device, total_logged=len(dets))
+    ok, buf = cv2.imencode(".jpg", vis, [int(cv2.IMWRITE_JPEG_QUALITY), 88])
+    b64 = base64.b64encode(buf.tobytes()).decode("ascii") if ok else ""
+
+    return JSONResponse(content={
+        "count": len(dets),
+        "inference_ms": round(elapsed_ms, 2),
+        "device": _image_pipeline.device,
+        "detections": [_det_to_dict(d) for d in dets],
+        "annotated_image_base64": b64,
+    })
 
 
 @app.post("/detect/image")
 async def detect_image(
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(..., description="Image file (JPG, PNG, WEBP)"),
     plate_conf: float = Query(0.35, ge=0.05, le=0.95, description="Plate detection confidence threshold"),
     reader_conf: float = Query(0.25, ge=0.05, le=0.95, description="Character & province confidence threshold"),
     annotated: bool = Query(False, description="If true, return annotated JPEG image directly"),
     include_image: bool = Query(False, description="If true, include base64 annotated JPEG in JSON"),
+    auth: AuthContext = Depends(require_image_api_key),
 ):
     assert _image_pipeline is not None and _renderer is not None
     raw = await file.read()
@@ -170,6 +211,16 @@ async def detect_image(
         dets = _image_pipeline.process_frame(img)
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
+    background_tasks.add_task(
+        quota_manager.record_usage,
+        auth,
+        "/detect/image",
+        len(dets),
+        elapsed_ms,
+        1,
+        200,
+    )
+
     if annotated:
         vis = _renderer.draw(img, dets, fps=1000.0 / max(1e-3, elapsed_ms), device=_image_pipeline.device, total_logged=len(dets))
         ok, buf = cv2.imencode(".jpg", vis, [int(cv2.IMWRITE_JPEG_QUALITY), 90])
@@ -181,6 +232,7 @@ async def detect_image(
         "count": len(dets),
         "inference_ms": round(elapsed_ms, 2),
         "device": _image_pipeline.device,
+        "quota_remaining": max(0, auth.quota_limit - auth.quota_used - 1) if not auth.is_local_bypass else None,
         "detections": [_det_to_dict(d) for d in dets],
     }
 
@@ -195,10 +247,12 @@ async def detect_image(
 
 @app.post("/detect/video")
 async def detect_video(
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(..., description="Video file (MP4, MOV, AVI)"),
     plate_conf: float = Query(0.35, ge=0.05, le=0.95),
     reader_conf: float = Query(0.25, ge=0.05, le=0.95),
     frame_stride: int = Query(1, ge=1, le=10, description="Process every N-th frame for faster batch analysis"),
+    auth: AuthContext = Depends(require_video_api_key),
 ):
     suffix = Path(file.filename or "video.mp4").suffix or ".mp4"
     tmp_path = None
@@ -249,6 +303,15 @@ async def detect_video(
             cap.release()
 
         total_s = max(1e-6, time.perf_counter() - t0)
+        background_tasks.add_task(
+            quota_manager.record_usage,
+            auth,
+            "/detect/video",
+            len(tracks),
+            total_s * 1000.0,
+            max(1, frames_processed // 10),
+            200,
+        )
         return {
             "frames_processed": frames_processed,
             "processing_seconds": round(total_s, 3),
@@ -266,8 +329,16 @@ async def websocket_stream(
     websocket: WebSocket,
     plate_conf: float = 0.35,
     reader_conf: float = 0.25,
+    api_key: Optional[str] = None,
 ):
     """Real-time WebSocket endpoint: send binary JPEG frames, receive JSON detections."""
+    key = api_key or websocket.headers.get("x-api-key")
+    try:
+        auth = quota_manager.verify_api_key(key, require_video=True)
+    except HTTPException as exc:
+        await websocket.close(code=4401, reason=exc.detail)
+        return
+
     await websocket.accept()
     pipe = _new_tracking_pipeline(plate_conf=plate_conf, reader_conf=reader_conf)
     try:

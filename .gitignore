@@ -31,3 +31,10 @@ output.jpg
 .DS_Store
 .vscode/
 .idea/
+
+# Next.js frontend
+web/node_modules/
+web/.next/
+web/out/
+web/.env*.local
+

@@ -1,0 +1,225 @@
+"""API Key verification, per-minute rate limiting, and Supabase quota enforcement.
+
+Behavior:
+- If SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are set:
+    Enforces X-API-Key authentication, rate limits, plan permissions, and monthly quotas
+    against Supabase via REST (no heavy SDK dependency required).
+- If they are NOT set (local dev):
+    Runs in open local mode so developers can test without configuring Supabase.
+"""
+
+from collections import defaultdict, deque
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import hashlib
+import os
+import threading
+import time
+from typing import Deque, Dict, Optional
+import requests
+from fastapi import Header, HTTPException, Query
+
+
+@dataclass
+class AuthContext:
+    user_id: str
+    api_key_id: str
+    package_slug: str
+    quota_limit: int
+    quota_used: int
+    rate_limit_per_min: int
+    allow_video: bool
+    is_local_bypass: bool = False
+
+
+class QuotaManager:
+    def __init__(self) -> None:
+        self.supabase_url = os.getenv("SUPABASE_URL", "").rstrip("/")
+        self.service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
+        self.enabled = bool(self.supabase_url and self.service_key)
+        self._rate_lock = threading.Lock()
+        self._rate_buckets: Dict[str, Deque[float]] = defaultdict(deque)
+        self._demo_buckets: Dict[str, Deque[float]] = defaultdict(deque)
+
+    def _headers(self) -> Dict[str, str]:
+        return {
+            "apikey": self.service_key,
+            "Authorization": f"Bearer {self.service_key}",
+            "Content-Type": "application/json",
+        }
+
+    def check_rate_limit(self, bucket_key: str, limit_per_min: int, is_demo: bool = False) -> None:
+        now = time.time()
+        window = 60.0
+        with self._rate_lock:
+            store = self._demo_buckets if is_demo else self._rate_buckets
+            q = store[bucket_key]
+            while q and now - q[0] > window:
+                q.popleft()
+            if len(q) >= limit_per_min:
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"Rate limit exceeded ({limit_per_min} requests/minute). Please slow down or upgrade your plan.",
+                )
+            q.append(now)
+
+    def verify_api_key(self, raw_key: Optional[str], require_video: bool = False) -> AuthContext:
+        if not self.enabled:
+            return AuthContext(
+                user_id="local",
+                api_key_id="local",
+                package_slug="local",
+                quota_limit=999999,
+                quota_used=0,
+                rate_limit_per_min=999,
+                allow_video=True,
+                is_local_bypass=True,
+            )
+
+        if not raw_key:
+            raise HTTPException(
+                status_code=401,
+                detail="Missing API key. Pass header 'X-API-Key: lpr_...' or query '?api_key=...'.",
+            )
+
+        key_hash = hashlib.sha256(raw_key.strip().encode("utf-8")).hexdigest()
+
+        # 1. Look up active key
+        r_key = requests.get(
+            f"{self.supabase_url}/rest/v1/api_keys",
+            headers=self._headers(),
+            params={
+                "key_hash": f"eq.{key_hash}",
+                "is_active": "eq.true",
+                "select": "id,user_id",
+            },
+            timeout=8,
+        )
+        if r_key.status_code != 200:
+            raise HTTPException(status_code=503, detail="Auth service unavailable.")
+        keys = r_key.json()
+        if not keys:
+            raise HTTPException(status_code=401, detail="Invalid or revoked API key.")
+
+        api_key_id = keys[0]["id"]
+        user_id = keys[0]["user_id"]
+
+        # 2. Fetch user profile + package details
+        r_prof = requests.get(
+            f"{self.supabase_url}/rest/v1/profiles",
+            headers=self._headers(),
+            params={
+                "id": f"eq.{user_id}",
+                "select": "id,package_slug,quota_limit,quota_used,plan_expires_at,packages(rate_limit_per_min,allow_video)",
+            },
+            timeout=8,
+        )
+        if r_prof.status_code != 200 or not r_prof.json():
+            raise HTTPException(status_code=403, detail="User profile not found.")
+
+        prof = r_prof.json()[0]
+        pkg = prof.get("packages") or {}
+        package_slug = prof["package_slug"]
+        quota_limit = int(prof["quota_limit"])
+        quota_used = int(prof["quota_used"])
+        rate_limit = int(pkg.get("rate_limit_per_min", 10))
+        allow_video = bool(pkg.get("allow_video", False))
+
+        # Check plan expiry (if paid plan expired, block until renewed)
+        expires_at = prof.get("plan_expires_at")
+        if expires_at and package_slug != "free":
+            try:
+                exp_dt = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+                if exp_dt < datetime.now(timezone.utc):
+                    raise HTTPException(
+                        status_code=402,
+                        detail="Your subscription package has expired. Please renew in the dashboard.",
+                    )
+            except ValueError:
+                pass
+
+        if require_video and not allow_video:
+            raise HTTPException(
+                status_code=403,
+                detail="Video/WebSocket API requires Pro or Business package. Please upgrade in your dashboard.",
+            )
+
+        if quota_used >= quota_limit:
+            raise HTTPException(
+                status_code=402,
+                detail=f"Monthly quota exceeded ({quota_used}/{quota_limit}). Please upgrade your package.",
+            )
+
+        self.check_rate_limit(user_id, rate_limit, is_demo=False)
+
+        return AuthContext(
+            user_id=user_id,
+            api_key_id=api_key_id,
+            package_slug=package_slug,
+            quota_limit=quota_limit,
+            quota_used=quota_used,
+            rate_limit_per_min=rate_limit,
+            allow_video=allow_video,
+        )
+
+    def record_usage(
+        self,
+        ctx: AuthContext,
+        endpoint: str,
+        plates_detected: int,
+        inference_ms: float,
+        cost: int = 1,
+        status_code: int = 200,
+    ) -> None:
+        if not self.enabled or ctx.is_local_bypass:
+            return
+        try:
+            # Atomic quota increment
+            requests.post(
+                f"{self.supabase_url}/rest/v1/rpc/increment_quota",
+                headers=self._headers(),
+                json={"p_user_id": ctx.user_id, "p_amount": cost},
+                timeout=5,
+            )
+            # Update key last_used_at
+            requests.patch(
+                f"{self.supabase_url}/rest/v1/api_keys",
+                headers=self._headers(),
+                params={"id": f"eq.{ctx.api_key_id}"},
+                json={"last_used_at": datetime.now(timezone.utc).isoformat()},
+                timeout=5,
+            )
+            # Insert usage log
+            requests.post(
+                f"{self.supabase_url}/rest/v1/usage_logs",
+                headers=self._headers(),
+                json={
+                    "user_id": ctx.user_id,
+                    "api_key_id": ctx.api_key_id,
+                    "endpoint": endpoint,
+                    "plates_detected": plates_detected,
+                    "inference_ms": round(inference_ms, 2),
+                    "status_code": status_code,
+                },
+                timeout=5,
+            )
+        except Exception:
+            # Never fail a valid inference response if telemetry logging hiccups
+            pass
+
+
+quota_manager = QuotaManager()
+
+
+def require_image_api_key(
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+    api_key: Optional[str] = Query(default=None),
+) -> AuthContext:
+    return quota_manager.verify_api_key(x_api_key or api_key, require_video=False)
+
+
+def require_video_api_key(
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+    api_key: Optional[str] = Query(default=None),
+) -> AuthContext:
+    return quota_manager.verify_api_key(x_api_key or api_key, require_video=True)

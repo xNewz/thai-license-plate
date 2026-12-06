@@ -1,0 +1,37 @@
+services:
+  api:
+    build: .
+    container_name: thaiplate-api
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - PORT=8000
+      - ALPR_FAST=${ALPR_FAST:-false}
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  # Optional: Automatic Free HTTPS reverse proxy (uncomment when pointing a domain to this VPS)
+  # caddy:
+  #   image: caddy:2-alpine
+  #   container_name: thaiplate-caddy
+  #   restart: unless-stopped
+  #   ports:
+  #     - "80:80"
+  #     - "443:443"
+  #   volumes:
+  #     - ./Caddyfile:/etc/caddy/Caddyfile:ro
+  #     - caddy_data:/data
+  #     - caddy_config:/config
+  #   depends_on:
+  #     - api
+
+# volumes:
+#   caddy_data:
+#   caddy_config:

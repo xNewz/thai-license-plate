@@ -1,4 +1,4 @@
-# Hugging Face Spaces (Docker SDK) — Free 2 vCPU / 16 GB RAM
+# Production Dockerfile for ThaiPlate ALPR API (VPS / Cloud)
 FROM python:3.10-slim
 
 # System libraries for OpenCV + Thai system font for Pillow overlay
@@ -8,13 +8,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     fonts-tlwg-garuda \
     && rm -rf /var/lib/apt/lists/*
 
-# HF Spaces runs as non-root user 1000
 RUN useradd -m -u 1000 user
 USER user
 ENV HOME=/home/user \
     PATH=/home/user/.local/bin:$PATH \
     PYTHONUNBUFFERED=1 \
-    ALPR_FAST=true
+    PORT=8000 \
+    ALPR_FAST=false
 
 WORKDIR $HOME/app
 
@@ -27,8 +27,8 @@ RUN pip install --no-cache-dir --upgrade pip && \
 COPY --chown=user download_models.py api.py ./
 COPY --chown=user thai_alpr ./thai_alpr
 
-# Pre-download Thai plate YOLO models into the image so cold starts are instant
+# Pre-download Thai plate YOLO models into the image for fast startup
 RUN python download_models.py
 
-EXPOSE 7860
-CMD ["uvicorn", "api:app", "--host", "0.0.0.0", "--port", "7860"]
+EXPOSE 8000
+CMD ["sh", "-c", "uvicorn api:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1"]

@@ -1,0 +1,4 @@
+# Replace api.yourdomain.com with your real domain pointed (A record) to your VPS IP
+api.yourdomain.com {
+    reverse_proxy api:8000
+}

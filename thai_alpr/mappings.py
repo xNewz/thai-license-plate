@@ -1,0 +1,148 @@
+"""Exact class-to-Thai mappings for the 124-class Thai License Plate YOLO Reader."""
+
+from typing import Dict, Tuple
+
+# Digits 0-9
+DIGIT_MAP: Dict[str, str] = {str(i): str(i) for i in range(10)}
+
+# Standard 1-indexed 44 Thai consonants (A01..A44)
+CONSONANT_MAP: Dict[str, str] = {
+    "A01": "ก",
+    "A02": "ข",
+    "A03": "ฃ",
+    "A04": "ค",
+    "A05": "ฅ",
+    "A06": "ฆ",
+    "A07": "ง",
+    "A08": "จ",
+    "A09": "ฉ",
+    "A10": "ช",
+    "A11": "ซ",
+    "A12": "ฌ",
+    "A13": "ญ",
+    "A14": "ฎ",
+    "A15": "ฏ",
+    "A16": "ฐ",
+    "A17": "ฑ",
+    "A18": "ฒ",
+    "A19": "ณ",
+    "A20": "ด",
+    "A21": "ต",
+    "A22": "ถ",
+    "A23": "ท",
+    "A24": "ธ",
+    "A25": "น",
+    "A26": "บ",
+    "A27": "ป",
+    "A28": "ผ",
+    "A29": "ฝ",
+    "A30": "พ",
+    "A31": "ฟ",
+    "A32": "ภ",
+    "A33": "ม",
+    "A34": "ย",
+    "A35": "ร",
+    "A36": "ล",
+    "A37": "ว",
+    "A38": "ศ",
+    "A39": "ษ",
+    "A40": "ส",
+    "A41": "ห",
+    "A42": "ฬ",
+    "A43": "อ",
+    "A44": "ฮ",
+}
+
+# All 76 province/region codes in the Thai license plate YOLO model: code -> (Thai, English)
+PROVINCE_MAP: Dict[str, Tuple[str, str]] = {
+    "ACR": ("อำนาจเจริญ", "Amnat Charoen"),
+    "ATG": ("อ่างทอง", "Ang Thong"),
+    "AYA": ("พระนครศรีอยุธยา", "Phra Nakhon Si Ayutthaya"),
+    "BKK": ("กรุงเทพมหานคร", "Bangkok"),
+    "BKN": ("บึงกาฬ", "Bueng Kan"),
+    "BRM": ("บุรีรัมย์", "Buri Ram"),
+    "BTG": ("เบตง", "Betong"),
+    "CBI": ("ชลบุรี", "Chon Buri"),
+    "CCO": ("ฉะเชิงเทรา", "Chachoengsao"),
+    "CMI": ("เชียงใหม่", "Chiang Mai"),
+    "CNT": ("ชัยนาท", "Chai Nat"),
+    "CPM": ("ชัยภูมิ", "Chaiyaphum"),
+    "CPN": ("ชุมพร", "Chumphon"),
+    "CRI": ("เชียงราย", "Chiang Rai"),
+    "CTI": ("จันทบุรี", "Chanthaburi"),
+    "KBI": ("กระบี่", "Krabi"),
+    "KKN": ("ขอนแก่น", "Khon Kaen"),
+    "KPT": ("กำแพงเพชร", "Kamphaeng Phet"),
+    "KRI": ("กาญจนบุรี", "Kanchanaburi"),
+    "KSN": ("กาฬสินธุ์", "Kalasin"),
+    "LEI": ("เลย", "Loei"),
+    "LPG": ("ลำปาง", "Lampang"),
+    "LPN": ("ลำพูน", "Lamphun"),
+    "LRI": ("ลพบุรี", "Lop Buri"),
+    "MDH": ("มุกดาหาร", "Mukdahan"),
+    "MKM": ("มหาสารคาม", "Maha Sarakham"),
+    "MSN": ("แม่ฮ่องสอน", "Mae Hong Son"),
+    "NAN": ("น่าน", "Nan"),
+    "NBI": ("นนทบุรี", "Nonthaburi"),
+    "NBP": ("หนองบัวลำภู", "Nong Bua Lam Phu"),
+    "NKI": ("หนองคาย", "Nong Khai"),
+    "NMA": ("นครราชสีมา", "Nakhon Ratchasima"),
+    "NPM": ("นครพนม", "Nakhon Phanom"),
+    "NPT": ("นครปฐม", "Nakhon Pathom"),
+    "NSN": ("นครสวรรค์", "Nakhon Sawan"),
+    "NST": ("นครศรีธรรมราช", "Nakhon Si Thammarat"),
+    "NYK": ("นครนายก", "Nakhon Nayok"),
+    "PBI": ("เพชรบุรี", "Phetchaburi"),
+    "PCT": ("พิจิตร", "Phichit"),
+    "PKN": ("ประจวบคีรีขันธ์", "Prachuap Khiri Khan"),
+    "PKT": ("ภูเก็ต", "Phuket"),
+    "PLG": ("พัทลุง", "Phatthalung"),
+    "PLK": ("พิษณุโลก", "Phitsanulok"),
+    "PNA": ("พังงา", "Phang Nga"),
+    "PNB": ("เพชรบูรณ์", "Phetchabun"),
+    "PRE": ("แพร่", "Phrae"),
+    "PRI": ("ปราจีนบุรี", "Prachin Buri"),
+    "PTE": ("ปทุมธานี", "Pathum Thani"),
+    "PTN": ("ปัตตานี", "Pattani"),
+    "PYO": ("พะเยา", "Phayao"),
+    "RBR": ("ราชบุรี", "Ratchaburi"),
+    "RET": ("ร้อยเอ็ด", "Roi Et"),
+    "RNG": ("ระนอง", "Ranong"),
+    "RYG": ("ระยอง", "Rayong"),
+    "SBR": ("สิงห์บุรี", "Sing Buri"),
+    "SKA": ("สงขลา", "Songkhla"),
+    "SKM": ("สมุทรสงคราม", "Samut Songkhram"),
+    "SKN": ("สมุทรสาคร", "Samut Sakhon"),
+    "SKW": ("สระแก้ว", "Sa Kaeo"),
+    "SNI": ("สุราษฎร์ธานี", "Surat Thani"),
+    "SNK": ("สกลนคร", "Sakon Nakhon"),
+    "SPB": ("สุพรรณบุรี", "Suphan Buri"),
+    "SPK": ("สมุทรปราการ", "Samut Prakan"),
+    "SRI": ("สระบุรี", "Saraburi"),
+    "SRN": ("สุรินทร์", "Surin"),
+    "SSK": ("ศรีสะเกษ", "Si Sa Ket"),
+    "STI": ("สุโขทัย", "Sukhothai"),
+    "TAK": ("ตาก", "Tak"),
+    "TRG": ("ตรัง", "Trang"),
+    "TRT": ("ตราด", "Trat"),
+    "UBN": ("อุบลราชธานี", "Ubon Ratchathani"),
+    "UDN": ("อุดรธานี", "Udon Thani"),
+    "UTI": ("อุทัยธานี", "Uthai Thani"),
+    "UTT": ("อุตรดิตถ์", "Uttaradit"),
+    "YLA": ("ยะลา", "Yala"),
+    "YST": ("ยโสธร", "Yasothon"),
+}
+
+CHAR_MAP: Dict[str, str] = {**DIGIT_MAP, **CONSONANT_MAP}
+
+
+def is_province_class(class_name: str) -> bool:
+    return class_name in PROVINCE_MAP
+
+
+def decode_char(class_name: str) -> str:
+    return CHAR_MAP.get(class_name, "")
+
+
+def decode_province(class_name: str) -> Tuple[str, str]:
+    return PROVINCE_MAP.get(class_name, ("", ""))

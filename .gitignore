@@ -1,0 +1,33 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python cache & build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Model weights (re-download with: python download_models.py)
+models/*.pt
+models/*.onnx
+models/*.engine
+models/*.mlpackage/
+models/_hf_cache/
+
+# Runtime logs, crops, and test/media outputs
+logs/
+test_output/
+*.mp4
+*.avi
+*.mov
+result.jpg
+output.jpg
+
+# macOS & IDE
+.DS_Store
+.vscode/
+.idea/

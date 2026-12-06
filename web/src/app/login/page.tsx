@@ -2,8 +2,20 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { KeyRound, Loader2 } from "lucide-react";
+import { Car, Loader2 } from "lucide-react";
 import { getSupabase, isSupabaseConfigured } from "@/lib/supabase";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -47,90 +59,81 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="mx-auto flex min-h-[80vh] max-w-md items-center px-4">
-      <div className="w-full rounded-2xl border border-slate-800 bg-slate-900/70 p-8 shadow-xl">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
-            <KeyRound className="h-5 w-5" />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold text-white">
-              {mode === "login" ? "เข้าสู่ระบบ" : "สมัครบัญชีใช้งานฟรี"}
-            </h1>
-            <p className="text-xs text-slate-400">รับฟรีทันที 100 requests/เดือน</p>
-          </div>
-        </div>
-
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-          <div>
-            <label className="block text-sm text-slate-300">อีเมล</label>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
-              className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
-            />
-          </div>
-          <div>
-            <label className="block text-sm text-slate-300">รหัสผ่าน</label>
-            <input
-              type="password"
-              required
-              minLength={6}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="อย่างน้อย 6 ตัวอักษร"
-              className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
-            />
-          </div>
-
-          {error && (
-            <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300">
-              {error}
-            </div>
-          )}
-          {message && (
-            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-300">
-              {message}
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-2.5 text-sm font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50 transition"
-          >
-            {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-            {mode === "login" ? "เข้าสู่ระบบ" : "สมัครสมาชิก"}
-          </button>
-        </form>
-
-        <div className="mt-5 text-center text-sm text-slate-400">
-          {mode === "login" ? (
-            <>
-              ยังไม่มีบัญชี?{" "}
-              <button
-                onClick={() => setMode("signup")}
-                className="font-medium text-emerald-400 hover:underline"
-              >
-                สมัครฟรีเลย
-              </button>
-            </>
-          ) : (
-            <>
-              มีบัญชีอยู่แล้ว?{" "}
-              <button
-                onClick={() => setMode("login")}
-                className="font-medium text-emerald-400 hover:underline"
-              >
-                เข้าสู่ระบบ
-              </button>
-            </>
-          )}
-        </div>
+    <div className="mx-auto flex min-h-[calc(100vh-3.5rem)] max-w-sm flex-col justify-center px-4 py-12">
+      <div className="mb-6 flex flex-col items-center text-center">
+        <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-foreground text-background">
+          <Car className="h-5 w-5" />
+        </span>
+        <h1 className="mt-4 text-xl font-semibold tracking-tight text-foreground">
+          ยินดีต้อนรับสู่ ThaiPlate API
+        </h1>
+        <p className="mt-1 text-xs text-muted-foreground">
+          รับโควตาฟรีทันที 100 requests / เดือนหลังสมัครสมาชิก
+        </p>
       </div>
+
+      <Card>
+        <CardHeader className="pb-4">
+          <Tabs value={mode} onValueChange={(v) => setMode(v as "login" | "signup")}>
+            <TabsList className="grid w-full grid-cols-2">
+              <TabsTrigger value="login">เข้าสู่ระบบ</TabsTrigger>
+              <TabsTrigger value="signup">สมัครสมาชิก</TabsTrigger>
+            </TabsList>
+          </Tabs>
+          <CardTitle className="pt-3 text-base">
+            {mode === "login" ? "ลงชื่อเข้าใช้บัญชีของคุณ" : "สร้างบัญชีนักพัฒนาใหม่"}
+          </CardTitle>
+          <CardDescription className="text-xs">
+            {mode === "login"
+              ? "กรอกอีเมลและรหัสผ่านเพื่อเข้าสู่หน้า Dashboard"
+              : "กรอกอีเมลและตั้งรหัสผ่านอย่างน้อย 6 ตัวอักษร"}
+          </CardDescription>
+        </CardHeader>
+
+        <CardContent>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="email">อีเมล</Label>
+              <Input
+                id="email"
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="name@example.com"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="password">รหัสผ่าน</Label>
+              <Input
+                id="password"
+                type="password"
+                required
+                minLength={6}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+              />
+            </div>
+
+            {error && (
+              <Alert variant="destructive">
+                <AlertDescription className="text-xs">{error}</AlertDescription>
+              </Alert>
+            )}
+            {message && (
+              <Alert className="border-emerald-500/40 bg-emerald-500/10 text-emerald-400">
+                <AlertDescription className="text-xs">{message}</AlertDescription>
+              </Alert>
+            )}
+
+            <Button type="submit" disabled={loading} className="w-full h-9 font-medium">
+              {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+              {mode === "login" ? "เข้าสู่ระบบ" : "สร้างบัญชีฟรี"}
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
     </div>
   );
 }

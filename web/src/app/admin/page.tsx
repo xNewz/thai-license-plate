@@ -2,56 +2,89 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, ExternalLink, Loader2, ShieldCheck, XCircle } from "lucide-react";
+import {
+  Banknote,
+  Check,
+  Clock,
+  Eye,
+  Loader2,
+  RefreshCw,
+  ShieldCheck,
+  XCircle,
+} from "lucide-react";
 import { getSupabase, isSupabaseConfigured, SlipOrderRecord } from "@/lib/supabase";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Separator } from "@/components/ui/separator";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { cn } from "@/lib/utils";
 
 export default function AdminPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [authorized, setAuthorized] = useState(false);
-  const [orders, setOrders] = useState<SlipOrderRecord[]>([]);
+  const [allOrders, setAllOrders] = useState<SlipOrderRecord[]>([]);
   const [filter, setFilter] = useState<"pending" | "all">("pending");
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [previewSlip, setPreviewSlip] = useState<string | null>(null);
+  const [reviewOrder, setReviewOrder] = useState<SlipOrderRecord | null>(null);
 
-  const loadOrders = useCallback(async () => {
-    if (!isSupabaseConfigured) {
+  const loadOrders = useCallback(
+    async (silent = false) => {
+      if (!isSupabaseConfigured) {
+        setLoading(false);
+        return;
+      }
+      if (silent) setRefreshing(true);
+      const sb = getSupabase();
+      const { data: userData } = await sb.auth.getUser();
+      if (!userData.user) {
+        router.push("/login");
+        return;
+      }
+
+      const { data: prof } = await sb
+        .from("profiles")
+        .select("role")
+        .eq("id", userData.user.id)
+        .single();
+
+      if (prof?.role !== "admin") {
+        setAuthorized(false);
+        setLoading(false);
+        return;
+      }
+      setAuthorized(true);
+
+      const { data } = await sb
+        .from("slip_orders")
+        .select("*, profiles!slip_orders_user_id_fkey(email)")
+        .order("created_at", { ascending: false });
+
+      if (data) setAllOrders(data as SlipOrderRecord[]);
       setLoading(false);
-      return;
-    }
-    const sb = getSupabase();
-    const { data: userData } = await sb.auth.getUser();
-    if (!userData.user) {
-      router.push("/login");
-      return;
-    }
-
-    const { data: prof } = await sb
-      .from("profiles")
-      .select("role")
-      .eq("id", userData.user.id)
-      .single();
-
-    if (prof?.role !== "admin") {
-      setAuthorized(false);
-      setLoading(false);
-      return;
-    }
-    setAuthorized(true);
-
-    let query = sb
-      .from("slip_orders")
-      .select("*, profiles!slip_orders_user_id_fkey(email)")
-      .order("created_at", { ascending: false });
-
-    if (filter === "pending") {
-      query = query.eq("status", "pending");
-    }
-
-    const { data } = await query;
-    if (data) setOrders(data as SlipOrderRecord[]);
-    setLoading(false);
-  }, [filter, router]);
+      setRefreshing(false);
+    },
+    [router]
+  );
 
   useEffect(() => {
     loadOrders();
@@ -66,7 +99,8 @@ export default function AdminPage() {
         p_admin_note: "Approved",
       });
       if (error) throw error;
-      await loadOrders();
+      setReviewOrder(null);
+      await loadOrders(true);
     } catch (err) {
       alert(err instanceof Error ? err.message : "อนุมัติไม่สำเร็จ");
     } finally {
@@ -75,7 +109,7 @@ export default function AdminPage() {
   }
 
   async function handleReject(orderId: string) {
-    const reason = prompt("ระบุเหตุผลในการปฏิเสธ (เช่น ยอดเงินไม่ตรง / สลิปซ้ำ):", "สลิปไม่ถูกต้อง");
+    const reason = prompt("ระบุเหตุผลในการปฏิเสธ:", "สลิปไม่ถูกต้อง");
     if (reason === null) return;
     setBusyId(orderId);
     try {
@@ -84,7 +118,8 @@ export default function AdminPage() {
         p_admin_note: reason,
       });
       if (error) throw error;
-      await loadOrders();
+      setReviewOrder(null);
+      await loadOrders(true);
     } catch (err) {
       alert(err instanceof Error ? err.message : "ปฏิเสธไม่สำเร็จ");
     } finally {
@@ -95,159 +130,230 @@ export default function AdminPage() {
   if (loading) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-emerald-400" />
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
       </div>
     );
   }
 
   if (!authorized) {
     return (
-      <div className="mx-auto max-w-lg px-4 py-20 text-center">
-        <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-rose-200">
-          <h1 className="text-lg font-bold">สำหรับผู้ดูแลระบบ (Admin) เท่านั้น</h1>
-          <p className="mt-2 text-xs text-rose-200/80">
-            ตั้งค่าสิทธิ์แอดมินใน Supabase SQL Editor ด้วยคำสั่ง:
-          </p>
-          <pre className="mt-3 overflow-x-auto rounded-lg bg-slate-950 p-3 text-left font-mono text-xs text-emerald-300">
-            update public.profiles set role = &apos;admin&apos; where email = &apos;your@email.com&apos;;
-          </pre>
-        </div>
+      <div className="mx-auto max-w-lg px-4 py-20">
+        <Alert variant="destructive">
+          <AlertTitle>สำหรับผู้ดูแลระบบ (Admin) เท่านั้น</AlertTitle>
+          <AlertDescription className="mt-2 space-y-2">
+            <p className="text-xs">ตั้งค่าสิทธิ์แอดมินใน Supabase SQL Editor ด้วยคำสั่ง:</p>
+            <pre className="overflow-x-auto rounded-lg bg-background p-3 font-mono text-xs text-foreground">
+              update public.profiles set role = &apos;admin&apos; where email = &apos;your@email.com&apos;;
+            </pre>
+          </AlertDescription>
+        </Alert>
       </div>
     );
   }
 
+  const pendingCount = allOrders.filter((o) => o.status === "pending").length;
+  const approvedOrders = allOrders.filter((o) => o.status === "approved");
+  const totalRevenue = approvedOrders.reduce((sum, o) => sum + o.amount_thb, 0);
+  const visibleOrders = filter === "pending" ? allOrders.filter((o) => o.status === "pending") : allOrders;
+
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-10 sm:px-6">
+    <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
+      {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/15 text-amber-300">
+          <span className="flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-card text-amber-400">
             <ShieldCheck className="h-5 w-5" />
           </span>
           <div>
-            <h1 className="text-xl font-bold text-white">Admin — ตรวจสอบสลิปและอนุมัติแพ็กเกจ</h1>
-            <p className="text-xs text-slate-400">
-              เมื่อกดอนุมัติ ระบบจะอัปเกรดแพ็กเกจและรีเซ็ตโควตา 30 วันให้ลูกค้าอัตโนมัติ
+            <h1 className="text-xl font-semibold tracking-tight text-foreground">
+              Admin — อนุมัติสลิป & แพ็กเกจ
+            </h1>
+            <p className="text-xs text-muted-foreground">
+              ตรวจสอบหลักฐานการโอนเงิน PromptPay และเติมโควตาอัตโนมัติใน 1 คลิก
             </p>
           </div>
         </div>
-
-        <div className="flex rounded-xl border border-slate-800 bg-slate-900 p-1 text-sm">
-          <button
-            onClick={() => setFilter("pending")}
-            className={`rounded-lg px-4 py-1.5 font-medium transition ${
-              filter === "pending" ? "bg-amber-500 text-slate-950" : "text-slate-400 hover:text-white"
-            }`}
-          >
-            รอตรวจสอบ
-          </button>
-          <button
-            onClick={() => setFilter("all")}
-            className={`rounded-lg px-4 py-1.5 font-medium transition ${
-              filter === "all" ? "bg-slate-700 text-white" : "text-slate-400 hover:text-white"
-            }`}
-          >
-            ทั้งหมด
-          </button>
-        </div>
+        <Button variant="outline" size="sm" onClick={() => loadOrders(true)} disabled={refreshing}>
+          <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
+          รีเฟรช
+        </Button>
       </div>
 
-      {orders.length === 0 ? (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-12 text-center text-slate-400">
-          ไม่มีรายการแจ้งโอนเงินในหมวดนี้
-        </div>
-      ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          {orders.map((o) => (
-            <div
-              key={o.id}
-              className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/60 p-5"
-            >
-              <div className="flex gap-4">
-                <button
-                  type="button"
-                  onClick={() => setPreviewSlip(o.slip_url)}
-                  className="group relative h-32 w-24 shrink-0 overflow-hidden rounded-xl border border-slate-700 bg-slate-950"
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={o.slip_url} alt="Slip" className="h-full w-full object-cover" />
-                  <span className="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 group-hover:opacity-100 transition">
-                    <ExternalLink className="h-5 w-5 text-white" />
-                  </span>
-                </button>
+      {/* KPI Summary */}
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Card>
+          <CardHeader className="flex-row items-center justify-between space-y-0 pb-2">
+            <CardDescription className="text-xs">รอตรวจสอบ</CardDescription>
+            <Clock className="h-4 w-4 text-amber-400" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold font-mono">{pendingCount}</div>
+            <p className="text-xs text-muted-foreground mt-1">รายการรออนุมัติ</p>
+          </CardContent>
+        </Card>
 
-                <div className="flex-1 space-y-1 text-sm">
-                  <div className="font-semibold text-white">
-                    {o.profiles?.email || o.user_id}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold uppercase text-emerald-300">
-                      {o.package_slug}
-                    </span>
-                    <span className="font-bold text-white">฿{o.amount_thb.toLocaleString()}</span>
-                  </div>
-                  {o.note && <p className="text-xs text-slate-300">หมายเหตุ: {o.note}</p>}
-                  <p className="text-xs text-slate-500">
-                    แจ้งโอนเมื่อ: {new Date(o.created_at).toLocaleString("th-TH")}
-                  </p>
-                  <p className="text-xs">
-                    สถานะ:{" "}
-                    <span
-                      className={
-                        o.status === "approved"
-                          ? "text-emerald-400"
-                          : o.status === "rejected"
-                          ? "text-rose-400"
-                          : "text-amber-300"
-                      }
-                    >
-                      {o.status}
-                    </span>
-                  </p>
-                </div>
+        <Card>
+          <CardHeader className="flex-row items-center justify-between space-y-0 pb-2">
+            <CardDescription className="text-xs">อนุมัติแล้ว</CardDescription>
+            <Check className="h-4 w-4 text-emerald-400" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold font-mono">{approvedOrders.length}</div>
+            <p className="text-xs text-muted-foreground mt-1">ออเดอร์สำเร็จ</p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex-row items-center justify-between space-y-0 pb-2">
+            <CardDescription className="text-xs">ยอดรับรวม</CardDescription>
+            <Banknote className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold font-mono">฿{totalRevenue.toLocaleString()}</div>
+            <p className="text-xs text-muted-foreground mt-1">จากรายการที่อนุมัติ</p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Orders Data Table */}
+      <Card>
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-3 space-y-0">
+          <div>
+            <CardTitle className="text-base">รายการแจ้งโอนเงิน</CardTitle>
+            <CardDescription className="text-xs">คลิก &quot;ตรวจสลิป&quot; เพื่อดูรูปขนาดเต็มและกดอนุมัติ</CardDescription>
+          </div>
+          <Tabs value={filter} onValueChange={(v) => setFilter(v as "pending" | "all")}>
+            <TabsList>
+              <TabsTrigger value="pending">รอตรวจสอบ ({pendingCount})</TabsTrigger>
+              <TabsTrigger value="all">ทั้งหมด ({allOrders.length})</TabsTrigger>
+            </TabsList>
+          </Tabs>
+        </CardHeader>
+
+        <CardContent>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>ลูกค้า</TableHead>
+                <TableHead>แพ็กเกจ</TableHead>
+                <TableHead>ยอดเงิน</TableHead>
+                <TableHead>เวลาที่แจ้ง</TableHead>
+                <TableHead>สถานะ</TableHead>
+                <TableHead className="text-right">จัดการ</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {visibleOrders.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
+                    ไม่มีรายการแจ้งโอนเงินในหมวดนี้
+                  </TableCell>
+                </TableRow>
+              ) : (
+                visibleOrders.map((o) => (
+                  <TableRow key={o.id}>
+                    <TableCell>
+                      <div className="font-medium">{o.profiles?.email || o.user_id}</div>
+                      {o.note && <div className="text-xs text-muted-foreground">{o.note}</div>}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="secondary" className="uppercase">
+                        {o.package_slug}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="font-mono font-medium">
+                      ฿{o.amount_thb.toLocaleString()}
+                    </TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {new Date(o.created_at).toLocaleString("th-TH")}
+                    </TableCell>
+                    <TableCell>
+                      {o.status === "pending" && (
+                        <Badge variant="outline" className="border-amber-500/40 bg-amber-500/10 text-amber-400">
+                          Pending
+                        </Badge>
+                      )}
+                      {o.status === "approved" && (
+                        <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-400">
+                          Approved
+                        </Badge>
+                      )}
+                      {o.status === "rejected" && <Badge variant="destructive">Rejected</Badge>}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button variant="outline" size="xs" onClick={() => setReviewOrder(o)}>
+                        <Eye className="h-3.5 w-3.5" /> ตรวจสลิป
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+
+      {/* Slip Review Dialog */}
+      <Dialog open={Boolean(reviewOrder)} onOpenChange={(open) => !open && setReviewOrder(null)}>
+        <DialogContent className="sm:max-w-lg">
+          {reviewOrder && (
+            <>
+              <DialogHeader>
+                <DialogTitle>ตรวจสอบหลักฐานการโอนเงิน</DialogTitle>
+                <DialogDescription className="text-xs">
+                  {reviewOrder.profiles?.email || reviewOrder.user_id} · แพ็กเกจ{" "}
+                  <span className="uppercase font-semibold">{reviewOrder.package_slug}</span> · ฿
+                  {reviewOrder.amount_thb.toLocaleString()}
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="overflow-hidden rounded-lg border border-border bg-background p-2">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={reviewOrder.slip_url}
+                  alt="Slip"
+                  className="max-h-[55vh] w-full rounded object-contain"
+                />
               </div>
 
-              {o.status === "pending" && (
-                <div className="mt-4 flex gap-2 border-t border-slate-800 pt-4">
-                  <button
-                    onClick={() => handleApprove(o.id)}
-                    disabled={busyId === o.id}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50 transition"
+              {reviewOrder.note && (
+                <p className="text-xs text-muted-foreground">หมายเหตุลูกค้า: {reviewOrder.note}</p>
+              )}
+
+              <Separator />
+
+              {reviewOrder.status === "pending" ? (
+                <DialogFooter className="gap-2">
+                  <Button
+                    variant="destructive"
+                    onClick={() => handleReject(reviewOrder.id)}
+                    disabled={busyId === reviewOrder.id}
                   >
-                    {busyId === o.id ? (
+                    <XCircle className="h-4 w-4" /> ปฏิเสธ
+                  </Button>
+                  <Button
+                    onClick={() => handleApprove(reviewOrder.id)}
+                    disabled={busyId === reviewOrder.id}
+                  >
+                    {busyId === reviewOrder.id ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
                       <Check className="h-4 w-4" />
                     )}
                     อนุมัติ & เติมโควตา
-                  </button>
-                  <button
-                    onClick={() => handleReject(o.id)}
-                    disabled={busyId === o.id}
-                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-sm font-medium text-rose-300 hover:bg-rose-500/20 disabled:opacity-50 transition"
-                  >
-                    <XCircle className="h-4 w-4" /> ปฏิเสธ
-                  </button>
-                </div>
+                  </Button>
+                </DialogFooter>
+              ) : (
+                <DialogFooter>
+                  <Button variant="outline" onClick={() => setReviewOrder(null)}>
+                    ปิด
+                  </Button>
+                </DialogFooter>
               )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Full-size Slip Modal */}
-      {previewSlip && (
-        <div
-          onClick={() => setPreviewSlip(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={previewSlip}
-            alt="Full Slip"
-            className="max-h-[90vh] max-w-full rounded-2xl border border-slate-700"
-          />
-        </div>
-      )}
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -26,6 +26,10 @@ import time
 
 import cv2
 import numpy as np
+from dotenv import load_dotenv
+
+load_dotenv()
+
 from fastapi import BackgroundTasks, Depends, FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse

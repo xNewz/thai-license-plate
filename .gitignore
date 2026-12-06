@@ -32,9 +32,16 @@ output.jpg
 .vscode/
 .idea/
 
+# Environment secrets
+.env
+.env.*
+!.env.example
+web/.env
+web/.env.*
+!web/.env.example
+
 # Next.js frontend
 web/node_modules/
 web/.next/
 web/out/
-web/.env*.local
 

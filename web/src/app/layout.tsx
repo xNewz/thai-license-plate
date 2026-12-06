@@ -1,12 +1,15 @@
 import type { Metadata } from "next";
-import { IBM_Plex_Sans_Thai, JetBrains_Mono } from "next/font/google";
+import { IBM_Plex_Sans_Thai, JetBrains_Mono, Geist } from "next/font/google";
 import "./globals.css";
 import { Navbar } from "@/components/Navbar";
+import { cn } from "@/lib/utils";
+
+const geist = Geist({subsets:['latin'],variable:'--font-sans'});
 
 const ibmThai = IBM_Plex_Sans_Thai({
   subsets: ["thai", "latin"],
   weight: ["400", "500", "600", "700"],
-  variable: "--font-thai",
+  variable: "--font-sans",
 });
 
 const jetbrainsMono = JetBrains_Mono({
@@ -27,8 +30,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="th" className={`${ibmThai.variable} ${jetbrainsMono.variable} dark`}>
-      <body className="min-h-screen bg-slate-950 font-sans text-slate-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+    <html lang="th" className={cn("dark", ibmThai.variable, jetbrainsMono.variable, "font-sans", geist.variable)}>
+      <body className="min-h-screen bg-background font-sans text-foreground antialiased">
         <Navbar />
         <main>{children}</main>
       </body>

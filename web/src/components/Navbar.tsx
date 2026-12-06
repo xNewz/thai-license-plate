@@ -2,12 +2,15 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import { Car, KeyRound, LogOut, ShieldCheck } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { Car, LayoutDashboard, LogOut, ShieldCheck } from "lucide-react";
 import { getSupabase, isSupabaseConfigured } from "@/lib/supabase";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 export function Navbar() {
   const router = useRouter();
+  const pathname = usePathname();
   const [email, setEmail] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
 
@@ -48,66 +51,87 @@ export function Navbar() {
   }
 
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-slate-950/85 backdrop-blur-md">
-      <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5 sm:px-6">
-        <Link href="/" className="flex items-center gap-2.5 font-semibold text-white">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30">
-            <Car className="h-5 w-5" />
-          </span>
-          <span className="text-lg tracking-tight">
-            ThaiPlate <span className="text-emerald-400">API</span>
-          </span>
-        </Link>
-
-        <nav className="flex items-center gap-2 sm:gap-5 text-sm">
-          <Link
-            href="/#playground"
-            className="hidden sm:inline text-slate-300 hover:text-white transition"
-          >
-            ทดลองใช้งาน
-          </Link>
-          <Link
-            href="/#pricing"
-            className="hidden sm:inline text-slate-300 hover:text-white transition"
-          >
-            แพ็กเกจราคา
+    <header className="sticky top-0 z-40 h-14 border-b border-border bg-background/80 backdrop-blur-md">
+      <div className="mx-auto flex h-full max-w-7xl items-center justify-between px-4 sm:px-6">
+        <div className="flex items-center gap-6">
+          <Link href="/" className="flex items-center gap-2 font-semibold text-foreground">
+            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-foreground text-background">
+              <Car className="h-4 w-4" />
+            </span>
+            <span className="text-sm font-semibold tracking-tight">ThaiPlate API</span>
           </Link>
 
+          <nav className="hidden md:flex items-center gap-1 text-sm">
+            <Link
+              href="/#playground"
+              className="rounded-md px-3 py-1.5 text-muted-foreground hover:text-foreground transition-colors"
+            >
+              Playground
+            </Link>
+            <Link
+              href="/#pricing"
+              className="rounded-md px-3 py-1.5 text-muted-foreground hover:text-foreground transition-colors"
+            >
+              Pricing
+            </Link>
+            <Link
+              href="/#docs"
+              className="rounded-md px-3 py-1.5 text-muted-foreground hover:text-foreground transition-colors"
+            >
+              Docs
+            </Link>
+          </nav>
+        </div>
+
+        <div className="flex items-center gap-2">
           {email ? (
             <>
               <Link
                 href="/dashboard"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 font-medium text-white hover:bg-slate-700 transition"
+                className={cn(
+                  buttonVariants({
+                    variant: pathname === "/dashboard" ? "secondary" : "ghost",
+                    size: "sm",
+                  })
+                )}
               >
-                <KeyRound className="h-4 w-4 text-emerald-400" />
+                <LayoutDashboard className="h-4 w-4" />
                 Dashboard
               </Link>
               {isAdmin && (
                 <Link
                   href="/admin"
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500/15 px-3 py-1.5 font-medium text-amber-300 ring-1 ring-amber-500/30 hover:bg-amber-500/25 transition"
+                  className={cn(
+                    buttonVariants({
+                      variant: pathname === "/admin" ? "secondary" : "ghost",
+                      size: "sm",
+                    }),
+                    "text-amber-400 hover:text-amber-300"
+                  )}
                 >
                   <ShieldCheck className="h-4 w-4" />
                   Admin
                 </Link>
               )}
-              <button
-                onClick={handleLogout}
-                title={email}
-                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-slate-400 hover:bg-slate-800 hover:text-white transition"
-              >
+              <div className="hidden sm:block h-4 w-px bg-border mx-1" />
+              <span className="hidden lg:inline text-xs text-muted-foreground max-w-[160px] truncate">
+                {email}
+              </span>
+              <Button variant="ghost" size="icon-sm" onClick={handleLogout} title="ออกจากระบบ">
                 <LogOut className="h-4 w-4" />
-              </button>
+              </Button>
             </>
           ) : (
-            <Link
-              href="/login"
-              className="rounded-lg bg-emerald-500 px-4 py-1.5 font-semibold text-slate-950 hover:bg-emerald-400 transition"
-            >
-              เข้าสู่ระบบ / สมัครฟรี
-            </Link>
+            <>
+              <Link href="/login" className={buttonVariants({ variant: "ghost", size: "sm" })}>
+                เข้าสู่ระบบ
+              </Link>
+              <Link href="/login" className={buttonVariants({ variant: "default", size: "sm" })}>
+                เริ่มต้นฟรี
+              </Link>
+            </>
           )}
-        </nav>
+        </div>
       </div>
     </header>
   );

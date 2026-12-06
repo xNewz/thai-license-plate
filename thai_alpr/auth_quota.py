@@ -49,6 +49,32 @@ class QuotaManager:
         self._rate_lock = threading.Lock()
         self._rate_buckets: Dict[str, Deque[float]] = defaultdict(deque)
         self._demo_buckets: Dict[str, Deque[float]] = defaultdict(deque)
+        self._demo_daily_buckets: Dict[str, Deque[float]] = defaultdict(deque)
+
+    def check_demo_limit(self, client_ip: str, per_min: int = 3, per_day: int = 10) -> None:
+        """Strict rate limit for public /demo/detect (per-minute + per-24h per IP)."""
+        now = time.time()
+        with self._rate_lock:
+            q_min = self._demo_buckets[client_ip]
+            while q_min and now - q_min[0] > 60.0:
+                q_min.popleft()
+            if len(q_min) >= per_min:
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"โควตาทดลองชั่วคราวเต็ม ({per_min} ครั้ง/นาที) กรุณารอสักครู่หรือสมัครใช้งานฟรี",
+                )
+
+            q_day = self._demo_daily_buckets[client_ip]
+            while q_day and now - q_day[0] > 86400.0:
+                q_day.popleft()
+            if len(q_day) >= per_day:
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"ครบโควตาทดลองหน้าเว็บแล้ว ({per_day} ครั้ง/วัน) กรุณาสมัครบัญชีฟรีเพื่อรับ 100 requests/เดือน",
+                )
+
+            q_min.append(now)
+            q_day.append(now)
 
     def create_stream_token(self, ctx: AuthContext, source: str, ttl_seconds: int = 300) -> Tuple[str, int]:
         """Issue a short-lived HMAC-signed stream token locked to a specific camera source."""

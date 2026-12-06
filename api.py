@@ -204,18 +204,36 @@ def health() -> Dict[str, Any]:
 @app.post(
     "/demo/detect",
     summary="Public Demo Image Detection",
-    description="Endpoint ทดลองใช้งานฟรี (จำกัด 8 req/นาทีต่อ IP) ไม่ต้องใช้ API Key คืนค่าป้ายทะเบียน จังหวัด และภาพที่วาดกรอบแบบ base64",
+    description="Endpoint ทดลองใช้งานหน้าเว็บ (จำกัด 3 req/นาที และ 10 req/วัน ต่อ IP)",
     tags=["Detection"],
+    include_in_schema=False,
 )
 async def demo_detect_image(
     request: Request,
     file: UploadFile = File(..., description="Public playground image (rate limited)"),
     debug: bool = Query(False, include_in_schema=False),
 ):
-    """Public rate-limited demo endpoint for the landing page live playground."""
+    """Public strictly rate-limited demo endpoint for the landing page live playground."""
     assert _image_pipeline is not None and _renderer is not None
-    client_ip = request.client.host if request.client else "unknown"
-    quota_manager.check_rate_limit(client_ip, limit_per_min=8, is_demo=True)
+
+    # Optional origin check in production to block direct curl/script scraping
+    allowed_origins = [
+        o.strip().rstrip("/")
+        for o in os.getenv("ALLOWED_DEMO_ORIGINS", "").split(",")
+        if o.strip()
+    ]
+    if allowed_origins:
+        origin = (request.headers.get("origin") or request.headers.get("referer") or "").rstrip("/")
+        if not any(origin.startswith(a) for a in allowed_origins):
+            raise HTTPException(status_code=403, detail="Demo endpoint is restricted to the official web playground.")
+
+    # Resolve real client IP behind Cloudflare Tunnel / Caddy / Nginx
+    forwarded = request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for") or ""
+    client_ip = forwarded.split(",")[0].strip() if forwarded else (request.client.host if request.client else "unknown")
+
+    demo_per_min = int(os.getenv("DEMO_LIMIT_PER_MIN", "3"))
+    demo_per_day = int(os.getenv("DEMO_LIMIT_PER_DAY", "10"))
+    quota_manager.check_demo_limit(client_ip, per_min=demo_per_min, per_day=demo_per_day)
 
     raw = await file.read()
     img = _decode_image_bytes(raw)

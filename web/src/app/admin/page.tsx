@@ -182,7 +182,7 @@ export default function AdminPage() {
       {/* KPI Summary */}
       <div className="grid gap-4 sm:grid-cols-3">
         <Card>
-          <CardHeader className="flex-row items-center justify-between space-y-0 pb-2">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardDescription className="text-xs">รอตรวจสอบ</CardDescription>
             <Clock className="h-4 w-4 text-amber-400" />
           </CardHeader>
@@ -193,7 +193,7 @@ export default function AdminPage() {
         </Card>
 
         <Card>
-          <CardHeader className="flex-row items-center justify-between space-y-0 pb-2">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardDescription className="text-xs">อนุมัติแล้ว</CardDescription>
             <Check className="h-4 w-4 text-emerald-400" />
           </CardHeader>
@@ -204,7 +204,7 @@ export default function AdminPage() {
         </Card>
 
         <Card>
-          <CardHeader className="flex-row items-center justify-between space-y-0 pb-2">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardDescription className="text-xs">ยอดรับรวม</CardDescription>
             <Banknote className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
@@ -217,7 +217,7 @@ export default function AdminPage() {
 
       {/* Orders Data Table */}
       <Card>
-        <CardHeader className="flex-row flex-wrap items-center justify-between gap-3 space-y-0">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0">
           <div>
             <CardTitle className="text-base">รายการแจ้งโอนเงิน</CardTitle>
             <CardDescription className="text-xs">คลิก &quot;ตรวจสลิป&quot; เพื่อดูรูปขนาดเต็มและกดอนุมัติ</CardDescription>

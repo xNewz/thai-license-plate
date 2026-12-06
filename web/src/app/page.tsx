@@ -380,7 +380,7 @@ export default function HomePage() {
         <div className="grid gap-6 lg:grid-cols-12">
           {/* Left: Dropzone */}
           <Card className="lg:col-span-6 flex flex-col">
-            <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
               <div>
                 <CardTitle className="text-sm font-medium">Input Image</CardTitle>
                 <CardDescription className="text-xs">รองรับ JPG, PNG, WEBP</CardDescription>
@@ -473,7 +473,7 @@ export default function HomePage() {
 
           {/* Right: Structured Output + JSON */}
           <Card className="lg:col-span-6 flex flex-col">
-            <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
               <div>
                 <CardTitle className="text-sm font-medium">Detection Output</CardTitle>
                 <CardDescription className="text-xs">

@@ -374,7 +374,7 @@ function DashboardInner() {
             {/* 4 KPI Cards */}
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <Card>
-                <CardHeader className="flex-row items-center justify-between space-y-0 pb-2">
+                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                   <CardDescription className="text-xs font-medium">โควตาคงเหลือ</CardDescription>
                   <Gauge className="h-4 w-4 text-muted-foreground" />
                 </CardHeader>
@@ -387,7 +387,7 @@ function DashboardInner() {
               </Card>
 
               <Card>
-                <CardHeader className="flex-row items-center justify-between space-y-0 pb-2">
+                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                   <CardDescription className="text-xs font-medium">ใช้ไปแล้วเดือนนี้</CardDescription>
                   <Activity className="h-4 w-4 text-muted-foreground" />
                 </CardHeader>
@@ -400,7 +400,7 @@ function DashboardInner() {
               </Card>
 
               <Card>
-                <CardHeader className="flex-row items-center justify-between space-y-0 pb-2">
+                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                   <CardDescription className="text-xs font-medium">API Keys ที่เปิดใช้</CardDescription>
                   <KeyRound className="h-4 w-4 text-muted-foreground" />
                 </CardHeader>
@@ -413,7 +413,7 @@ function DashboardInner() {
               </Card>
 
               <Card>
-                <CardHeader className="flex-row items-center justify-between space-y-0 pb-2">
+                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                   <CardDescription className="text-xs font-medium">แพ็กเกจปัจจุบัน</CardDescription>
                   <Package className="h-4 w-4 text-muted-foreground" />
                 </CardHeader>
@@ -447,7 +447,7 @@ function DashboardInner() {
               </Card>
 
               <Card className="lg:col-span-7">
-                <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
+                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
                   <div>
                     <CardTitle className="text-sm">การเรียก API ล่าสุด</CardTitle>
                     <CardDescription className="text-xs">5 รายการล่าสุด</CardDescription>
@@ -496,7 +496,7 @@ function DashboardInner() {
         {/* TAB 2: API KEYS */}
         {activeTab === "keys" && (
           <Card>
-            <CardHeader className="flex-row items-center justify-between space-y-0">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0">
               <div>
                 <CardTitle className="text-base">API Keys</CardTitle>
                 <CardDescription className="text-xs">

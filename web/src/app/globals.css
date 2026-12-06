@@ -105,11 +105,11 @@ html {
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-serif: "Playfair Display", ui-serif, Georgia, serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
-  --font-display: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-text: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-geist), var(--font-thai), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Playfair Display", var(--font-thai), ui-serif, Georgia, serif;
+  --font-mono: var(--font-jetbrains), var(--font-thai), ui-monospace, monospace;
+  --font-display: var(--font-geist), var(--font-thai), ui-sans-serif, system-ui, sans-serif;
+  --font-text: var(--font-geist), var(--font-thai), ui-sans-serif, system-ui, sans-serif;
   --font-handwriting: "Caveat", cursive;
   --shadow-2xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);
   --shadow-xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);

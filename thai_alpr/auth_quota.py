@@ -11,11 +11,15 @@ Behavior:
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import base64
 import hashlib
+import hmac
+import json
 import os
+import secrets
 import threading
 import time
-from typing import Deque, Dict, Optional
+from typing import Deque, Dict, Optional, Tuple
 import requests
 from fastapi import Header, HTTPException, Query
 
@@ -37,9 +41,62 @@ class QuotaManager:
         self.supabase_url = os.getenv("SUPABASE_URL", "").rstrip("/")
         self.service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
         self.enabled = bool(self.supabase_url and self.service_key)
+        self._token_secret = (
+            os.getenv("STREAM_TOKEN_SECRET")
+            or self.service_key
+            or secrets.token_hex(32)
+        ).encode("utf-8")
         self._rate_lock = threading.Lock()
         self._rate_buckets: Dict[str, Deque[float]] = defaultdict(deque)
         self._demo_buckets: Dict[str, Deque[float]] = defaultdict(deque)
+
+    def create_stream_token(self, ctx: AuthContext, source: str, ttl_seconds: int = 300) -> Tuple[str, int]:
+        """Issue a short-lived HMAC-signed stream token locked to a specific camera source."""
+        ttl = max(30, min(3600, int(ttl_seconds)))
+        exp = int(time.time()) + ttl
+        payload = {
+            "uid": ctx.user_id,
+            "kid": ctx.api_key_id,
+            "pkg": ctx.package_slug,
+            "ql": ctx.quota_limit,
+            "qu": ctx.quota_used,
+            "rl": ctx.rate_limit_per_min,
+            "src": source,
+            "exp": exp,
+            "loc": ctx.is_local_bypass,
+        }
+        raw = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode("utf-8")).decode("ascii")
+        sig = hmac.new(self._token_secret, raw.encode("ascii"), hashlib.sha256).hexdigest()[:32]
+        return f"st_{raw}.{sig}", exp
+
+    def verify_stream_token(self, token: str) -> Tuple[AuthContext, str]:
+        """Verify a short-lived stream token and return (AuthContext, locked_source)."""
+        if not token or not token.startswith("st_") or "." not in token:
+            raise HTTPException(status_code=401, detail="Invalid stream token.")
+        body = token[3:]
+        raw, sig = body.rsplit(".", 1)
+        expected = hmac.new(self._token_secret, raw.encode("ascii"), hashlib.sha256).hexdigest()[:32]
+        if not hmac.compare_digest(sig, expected):
+            raise HTTPException(status_code=401, detail="Invalid or tampered stream token.")
+        try:
+            payload = json.loads(base64.urlsafe_b64decode(raw.encode("ascii")).decode("utf-8"))
+        except Exception:
+            raise HTTPException(status_code=401, detail="Malformed stream token.")
+
+        if int(payload.get("exp", 0)) < int(time.time()):
+            raise HTTPException(status_code=401, detail="Stream token expired. Request a new token via POST /stream/token.")
+
+        ctx = AuthContext(
+            user_id=str(payload["uid"]),
+            api_key_id=str(payload["kid"]),
+            package_slug=str(payload["pkg"]),
+            quota_limit=int(payload["ql"]),
+            quota_used=int(payload["qu"]),
+            rate_limit_per_min=int(payload["rl"]),
+            allow_video=True,
+            is_local_bypass=bool(payload.get("loc", False)),
+        )
+        return ctx, str(payload["src"])
 
     def _headers(self) -> Dict[str, str]:
         headers = {

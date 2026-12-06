@@ -278,19 +278,29 @@ function methodBadgeClass(method: string): string {
 }
 
 function buildSnippets(ep: EndpointItem) {
-  const needsKey = ep.path.startsWith("/detect/");
+  const needsKey = ep.path.startsWith("/detect/") || ep.path.startsWith("/stream/");
   const url = `${API_BASE_URL}${ep.path}`;
+
+  if (ep.path === "/stream/mjpeg") {
+    return {
+      curl: `# 1) ขอ Short-Lived Token จากฝั่ง Backend (ปลอดภัย ไม่หลุด Key)\ncurl -X POST "${API_BASE_URL}/stream/token?source=rtsp://user:pass@192.168.1.10:554/stream&ttl_seconds=300" \\\n  -H "X-API-Key: lpr_live_YOUR_API_KEY"\n\n# 2) นำ token ที่ได้ไปเปิดสตรีม\ncurl -N "${url}?token=st_YOUR_SHORT_LIVED_TOKEN"`,
+      python: `import requests\n\n# 1) Backend ขอ Token ชั่วคราว (หมดอายุใน 5 นาที)\ntok = requests.post(\n    "${API_BASE_URL}/stream/token",\n    params={"source": "rtsp://user:pass@192.168.1.10:554/stream", "ttl_seconds": 300},\n    headers={"X-API-Key": "lpr_live_YOUR_API_KEY"},\n).json()["token"]\n\n# 2) ส่ง URL นี้ให้ Frontend (ไม่เปิดเผย API Key)\nprint(f"${url}?token={tok}")`,
+      js: `<!-- ฝั่ง Frontend ใช้เฉพาะ Short-Lived Token (ห้ามใส่ API Key ใน HTML) -->\n<img\n  src="${url}?token=st_YOUR_SHORT_LIVED_TOKEN"\n  alt="Live Thai ALPR Stream"\n/>`,
+    };
+  }
 
   const curl =
     ep.method === "GET"
-      ? `curl -X GET "${url}"`
+      ? `curl -X GET "${url}"${needsKey ? ` \\\n  -H "X-API-Key: lpr_live_YOUR_API_KEY"` : ""}`
       : `curl -X ${ep.method} "${url}" \\\n${
           needsKey ? `  -H "X-API-Key: lpr_live_YOUR_API_KEY" \\\n` : ""
         }${ep.hasFileUpload ? `  -F "file=@sample.jpg"` : ""}`.trim();
 
   const python =
     ep.method === "GET"
-      ? `import requests\n\nres = requests.get("${url}")\nprint(res.json())`
+      ? `import requests\n\nres = requests.get(\n    "${url}",${
+          needsKey ? `\n    headers={"X-API-Key": "lpr_live_YOUR_API_KEY"},` : ""
+        }\n)\nprint(res.json())`
       : `import requests\n\nres = requests.${ep.method.toLowerCase()}(\n    "${url}",${
           needsKey ? `\n    headers={"X-API-Key": "lpr_live_YOUR_API_KEY"},` : ""
         }${
@@ -299,7 +309,9 @@ function buildSnippets(ep: EndpointItem) {
 
   const js =
     ep.method === "GET"
-      ? `const res = await fetch("${url}");\nconsole.log(await res.json());`
+      ? `const res = await fetch("${url}"${
+          needsKey ? `, {\n  headers: { "X-API-Key": "lpr_live_YOUR_API_KEY" },\n}` : ""
+        });\nconsole.log(await res.json());`
       : `const form = new FormData();\nform.append("file", fileInput.files[0]);\n\nconst res = await fetch("${url}", {\n  method: "${ep.method}",${
           needsKey ? `\n  headers: { "X-API-Key": "lpr_live_YOUR_API_KEY" },` : ""
         }\n  body: form,\n});\nconsole.log(await res.json());`;
@@ -911,6 +923,37 @@ asyncio.run(stream())`}
               <div className="grid gap-6 xl:grid-cols-12 items-start">
                 {/* Left Column: Parameters + Body + Try It */}
                 <div className="xl:col-span-7 space-y-6">
+                  {activeEndpoint.path === "/stream/mjpeg" && (
+                    <Alert className="border-emerald-500/40 bg-emerald-500/5">
+                      <ShieldCheck className="h-4 w-4 text-emerald-400" />
+                      <AlertTitle className="text-xs font-semibold text-foreground">
+                        วิธีฝังสตรีมบนหน้าเว็บอย่างปลอดภัย (ไม่เปิดเผย API Key)
+                      </AlertTitle>
+                      <AlertDescription className="mt-2 space-y-1.5 text-xs text-muted-foreground leading-relaxed">
+                        <p>
+                          ห้ามใส่ <code className="text-foreground">lpr_live_...</code> ลงใน HTML หรือ
+                          Frontend โดยตรง ให้ทำตาม 2 ขั้นตอน:
+                        </p>
+                        <ol className="list-decimal pl-4 space-y-1">
+                          <li>
+                            ให้ <strong className="text-foreground">Backend ของคุณ</strong> เรียก{" "}
+                            <code className="text-foreground">POST /stream/token</code> พร้อม Header{" "}
+                            <code className="text-foreground">X-API-Key</code> เพื่อรับ Token ชั่วคราว (
+                            <code className="text-foreground">st_...</code>) ที่ล็อกเฉพาะ URL กล้องและหมดอายุอัตโนมัติใน 5 นาที
+                          </li>
+                          <li>
+                            ส่งเฉพาะ URL{" "}
+                            <code className="text-foreground">/stream/mjpeg?token=st_...</code> ไปใส่ในแท็ก{" "}
+                            <code className="text-foreground">&lt;img&gt;</code> ฝั่ง Frontend
+                          </li>
+                        </ol>
+                        <p className="pt-1 text-[11px]">
+                          *(หักโควตา 1 request ทุกๆ 30 เฟรมที่สตรีม · รองรับแพ็กเกจ Pro และ Business)*
+                        </p>
+                      </AlertDescription>
+                    </Alert>
+                  )}
+
                   {activeEndpoint.parameters.length > 0 && (
                     <div className="space-y-2.5">
                       <h2 className="text-sm font-semibold text-foreground">Parameters</h2>
@@ -1069,20 +1112,22 @@ asyncio.run(stream())`}
                           <TabsTrigger value="js">JS</TabsTrigger>
                         </TabsList>
                         {(["curl", "python", "js"] as const).map((lang) => (
-                          <TabsContent key={lang} value={lang} className="mt-3 relative">
-                            <Button
-                              variant="ghost"
-                              size="icon-xs"
-                              className="absolute right-2 top-2"
-                              onClick={() => copyText(`${activeEndpoint.id}-${lang}`, snippets[lang])}
-                            >
-                              {copiedId === `${activeEndpoint.id}-${lang}` ? (
-                                <Check className="h-3.5 w-3.5 text-emerald-400" />
-                              ) : (
-                                <Copy className="h-3.5 w-3.5" />
-                              )}
-                            </Button>
-                            <pre className="overflow-x-auto rounded-lg border border-border bg-background p-3.5 pr-10 font-mono text-[11px] leading-relaxed text-foreground">
+                          <TabsContent key={lang} value={lang} className="mt-3 space-y-2">
+                            <div className="flex justify-end">
+                              <Button
+                                variant="ghost"
+                                size="xs"
+                                onClick={() => copyText(`${activeEndpoint.id}-${lang}`, snippets[lang])}
+                              >
+                                {copiedId === `${activeEndpoint.id}-${lang}` ? (
+                                  <Check className="h-3.5 w-3.5 text-emerald-400" />
+                                ) : (
+                                  <Copy className="h-3.5 w-3.5" />
+                                )}
+                                {copiedId === `${activeEndpoint.id}-${lang}` ? "Copied" : "Copy"}
+                              </Button>
+                            </div>
+                            <pre className="overflow-x-auto rounded-lg border border-border bg-background p-3.5 font-mono text-[11px] leading-relaxed text-foreground">
                               {snippets[lang]}
                             </pre>
                           </TabsContent>

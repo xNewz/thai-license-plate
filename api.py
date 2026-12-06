@@ -30,7 +30,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from fastapi import BackgroundTasks, Depends, FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
@@ -425,22 +425,21 @@ async def websocket_stream(
         return
 
 
-@app.get(
-    "/stream/mjpeg",
-    summary="Live MJPEG Video Stream",
-    description="สตรีมวิดีโอแบบ MJPEG พร้อมวาดกรอบป้ายและจังหวัดภาษาไทย (ต้องส่ง X-API-Key หรือ ?api_key=... แพ็กเกจ Pro ขึ้นไป)",
+@app.post(
+    "/stream/token",
+    summary="Create Short-Lived Stream Token (Safe for HTML/Browser)",
+    description=(
+        "สร้าง Token ชั่วคราวที่ผูกกับ URL กล้องเฉพาะตัวและหมดอายุอัตโนมัติ (default 5 นาที) "
+        "ใช้เรียกจาก Backend ของคุณด้วย X-API-Key แล้วส่ง token ไปฝังใน <img src='/stream/mjpeg?token=...'> "
+        "โดยไม่ต้องเปิดเผย API Key จริงในหน้าเว็บ"
+    ),
     tags=["Streaming"],
 )
-def mjpeg_stream(
-    source: str = Query("0", description="Webcam index (0, local only), video path (local only), or RTSP URL"),
-    plate_conf: float = Query(0.35, ge=0.05, le=0.95),
-    reader_conf: float = Query(0.25, ge=0.05, le=0.95),
+def create_stream_token(
+    source: str = Query(..., description="RTSP/HTTP camera stream URL (or local source in dev)"),
+    ttl_seconds: int = Query(300, ge=30, le=3600, description="Token lifetime in seconds (30-3600)"),
     auth: AuthContext = Depends(require_video_api_key),
 ):
-    """Live annotated MJPEG stream suitable for <img src='/stream/mjpeg?source=rtsp://...&api_key=...' />."""
-    assert _renderer is not None
-
-    # In production (auth enabled), only allow RTSP/HTTP camera streams — block arbitrary local file access
     if quota_manager.enabled:
         allowed_prefixes = ("rtsp://", "rtsps://", "http://", "https://")
         if not source.lower().startswith(allowed_prefixes):
@@ -448,8 +447,48 @@ def mjpeg_stream(
                 status_code=400,
                 detail="In production mode, 'source' must be an rtsp://, rtsps://, http://, or https:// stream URL.",
             )
+    token, exp = quota_manager.create_stream_token(auth, source=source, ttl_seconds=ttl_seconds)
+    return {
+        "token": token,
+        "expires_at": exp,
+        "ttl_seconds": ttl_seconds,
+        "mjpeg_url": f"/stream/mjpeg?token={token}",
+    }
 
-    src: Any = int(source) if source.isdigit() else source
+
+@app.get(
+    "/stream/mjpeg",
+    summary="Live MJPEG Video Stream",
+    description=(
+        "สตรีมวิดีโอแบบ MJPEG พร้อมวาดกรอบป้ายและจังหวัดภาษาไทย "
+        "รองรับ ?token=st_... (ปลอดภัยสำหรับฝังใน HTML <img>) หรือ Header X-API-Key สำหรับ Backend"
+    ),
+    tags=["Streaming"],
+)
+def mjpeg_stream(
+    token: Optional[str] = Query(default=None, description="Short-lived token from POST /stream/token (recommended for browser <img>)"),
+    source: Optional[str] = Query(default=None, description="Camera RTSP/HTTP URL (required only when not using token)"),
+    plate_conf: float = Query(0.35, ge=0.05, le=0.95),
+    reader_conf: float = Query(0.25, ge=0.05, le=0.95),
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+):
+    """Live annotated MJPEG stream. Prefer ?token=st_... from POST /stream/token for browser embeds."""
+    assert _renderer is not None
+
+    if token:
+        auth, resolved_source = quota_manager.verify_stream_token(token)
+    else:
+        auth = quota_manager.verify_api_key(x_api_key, require_video=True)
+        resolved_source = source or "0"
+        if quota_manager.enabled:
+            allowed_prefixes = ("rtsp://", "rtsps://", "http://", "https://")
+            if not resolved_source.lower().startswith(allowed_prefixes):
+                raise HTTPException(
+                    status_code=400,
+                    detail="In production mode, 'source' must be an rtsp://, rtsps://, http://, or https:// stream URL.",
+                )
+
+    src: Any = int(resolved_source) if resolved_source.isdigit() else resolved_source
     cap = cv2.VideoCapture(src)
     if not cap.isOpened():
         raise HTTPException(status_code=400, detail=f"Cannot open video source: {source}")

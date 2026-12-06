@@ -20,10 +20,13 @@ ENV HOME=/home/user \
 
 WORKDIR $HOME/app
 
-# 1. CPU-only PyTorch (tiny ~180MB wheel, no CUDA bloat)
+# 1. CPU-only PyTorch (with PyPI fallback for transitive deps & ARM64 VPS)
 RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu \
-        torch torchvision
+    (pip install --no-cache-dir \
+        --index-url https://download.pytorch.org/whl/cpu \
+        --extra-index-url https://pypi.org/simple \
+        torch torchvision || \
+     pip install --no-cache-dir torch torchvision)
 
 # 2. Web API + ONNX Runtime (pure binary wheels, no gcc needed)
 RUN pip install --no-cache-dir --only-binary=:all: \

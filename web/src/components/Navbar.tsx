@@ -75,8 +75,13 @@ export function Navbar() {
               Pricing
             </Link>
             <Link
-              href="/#docs"
-              className="rounded-md px-3 py-1.5 text-muted-foreground hover:text-foreground transition-colors"
+              href="/docs"
+              className={cn(
+                "rounded-md px-3 py-1.5 transition-colors",
+                pathname === "/docs"
+                  ? "text-foreground font-medium"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
             >
               Docs
             </Link>

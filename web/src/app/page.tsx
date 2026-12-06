@@ -686,15 +686,13 @@ export default function HomePage() {
               พร้อม Header <code className="text-foreground">X-API-Key</code> และรับผลลัพธ์ JSON ทันที
             </p>
             <div className="pt-2 flex flex-wrap gap-2">
-              <a
-                href={`${API_BASE_URL}/docs`}
-                target="_blank"
-                rel="noreferrer"
+              <Link
+                href="/docs"
                 className={buttonVariants({ variant: "outline", size: "sm" })}
               >
                 <Terminal className="h-3.5 w-3.5" />
-                เปิด Swagger API Docs
-              </a>
+                เปิดเอกสาร API Docs ฉบับเต็ม
+              </Link>
             </div>
           </div>
 
@@ -801,14 +799,9 @@ console.log(await res.json());`}
             <a href="#pricing" className="hover:text-foreground transition-colors">
               Pricing
             </a>
-            <a
-              href={`${API_BASE_URL}/docs`}
-              target="_blank"
-              rel="noreferrer"
-              className="hover:text-foreground transition-colors"
-            >
+            <Link href="/docs" className="hover:text-foreground transition-colors">
               API Docs
-            </a>
+            </Link>
           </div>
         </div>
       </footer>

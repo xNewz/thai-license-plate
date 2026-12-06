@@ -149,7 +149,12 @@ app.add_middleware(
 )
 
 
-@app.get("/health")
+@app.get(
+    "/health",
+    summary="Health & System Status",
+    description="ตรวจสอบสถานะเซิร์ฟเวอร์, อุปกรณ์ประมวลผล (MPS/CUDA/CPU), โมเดลที่โหลด และสถานะการเปิดใช้งาน API Key Auth",
+    tags=["System"],
+)
 def health() -> Dict[str, Any]:
     assert _image_pipeline is not None
     return {
@@ -162,7 +167,12 @@ def health() -> Dict[str, Any]:
     }
 
 
-@app.post("/demo/detect")
+@app.post(
+    "/demo/detect",
+    summary="Public Demo Image Detection",
+    description="Endpoint ทดลองใช้งานฟรี (จำกัด 8 req/นาทีต่อ IP) ไม่ต้องใช้ API Key คืนค่าป้ายทะเบียน จังหวัด และภาพที่วาดกรอบแบบ base64",
+    tags=["Detection"],
+)
 async def demo_detect_image(
     request: Request,
     file: UploadFile = File(..., description="Public playground image (rate limited)"),
@@ -194,7 +204,12 @@ async def demo_detect_image(
     })
 
 
-@app.post("/detect/image")
+@app.post(
+    "/detect/image",
+    summary="Detect Thai Plate & Province (Image)",
+    description="ตรวจจับป้ายทะเบียนไทย หมวดอักษร ตัวเลข และจังหวัด 76 รหัสจากภาพนิ่ง (ต้องส่ง Header X-API-Key)",
+    tags=["Detection"],
+)
 async def detect_image(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(..., description="Image file (JPG, PNG, WEBP)"),
@@ -249,7 +264,12 @@ async def detect_image(
     return JSONResponse(content=payload)
 
 
-@app.post("/detect/video")
+@app.post(
+    "/detect/video",
+    summary="Track & Detect Plates (Video)",
+    description="วิเคราะห์ไฟล์วิดีโอ (MP4/MOV/AVI) พร้อมติดตามป้ายข้ามเฟรมด้วย ByteTrack และโหวตความแม่นยำ (รองรับแพ็กเกจ Pro ขึ้นไป)",
+    tags=["Detection"],
+)
 async def detect_video(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(..., description="Video file (MP4, MOV, AVI)"),
@@ -369,7 +389,12 @@ async def websocket_stream(
         return
 
 
-@app.get("/stream/mjpeg")
+@app.get(
+    "/stream/mjpeg",
+    summary="Live MJPEG Video Stream",
+    description="สตรีมวิดีโอแบบ MJPEG พร้อมวาดกรอบป้ายและจังหวัดภาษาไทย สามารถฝังในแท็ก <img> ได้ทันที",
+    tags=["Streaming"],
+)
 def mjpeg_stream(
     source: str = Query("0", description="Webcam index (0), video path, or RTSP URL"),
     plate_conf: float = Query(0.35, ge=0.05, le=0.95),

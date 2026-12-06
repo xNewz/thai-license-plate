@@ -1,4 +1,4 @@
-# Production Dockerfile for ThaiPlate ALPR API (VPS / Cloud)
+# Production Dockerfile for ThaiPlate ALPR API (Optimized for 2-Core CPU VPS with ONNX Runtime)
 FROM python:3.10-slim
 
 # System libraries for OpenCV + Thai system font for Pillow overlay
@@ -14,7 +14,10 @@ ENV HOME=/home/user \
     PATH=/home/user/.local/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     PORT=8000 \
-    ALPR_FAST=false
+    ALPR_FAST=true \
+    OMP_NUM_THREADS=2 \
+    OPENBLAS_NUM_THREADS=2 \
+    MKL_NUM_THREADS=2
 
 WORKDIR $HOME/app
 
@@ -24,11 +27,11 @@ RUN pip install --no-cache-dir --upgrade pip && \
         torch torchvision && \
     pip install --no-cache-dir -r requirements.txt
 
-COPY --chown=user download_models.py api.py ./
+COPY --chown=user download_models.py export_onnx.py api.py ./
 COPY --chown=user thai_alpr ./thai_alpr
 
-# Pre-download Thai plate YOLO models into the image for fast startup
-RUN python download_models.py
+# Download weights and export to ONNX at build time for 2-4x faster CPU inference
+RUN python download_models.py && python export_onnx.py
 
 EXPOSE 8000
 CMD ["sh", "-c", "uvicorn api:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1"]

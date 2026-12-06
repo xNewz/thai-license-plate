@@ -43,6 +43,19 @@ def select_device(preferred: str = "auto") -> str:
     return "cpu"
 
 
+def _resolve_weights(weights_path: str, device: str) -> Tuple[str, Optional[int]]:
+    """Prefer exported .onnx weights on CPU for 2-4x faster inference via onnxruntime."""
+    p = Path(weights_path)
+    if device == "cpu" and p.suffix == ".pt":
+        onnx_p = p.with_suffix(".onnx")
+        if onnx_p.exists():
+            # Match static ONNX export input sizes from export_onnx.py
+            if "plate_detector" in p.stem and "hurricane" not in p.stem and "sompote" not in p.stem:
+                return str(onnx_p), 640
+            return str(onnx_p), 480
+    return weights_path, None
+
+
 class ThaiALPRPipeline:
     """Two-stage YOLO Thai ALPR engine optimized for real-time video."""
 
@@ -66,25 +79,32 @@ class ThaiALPRPipeline:
         self.device = select_device(device)
         self.plate_conf = plate_conf
         self.reader_conf = reader_conf
-        self.plate_imgsz = plate_imgsz
-        self.reader_imgsz = reader_imgsz
         self.crop_pad = crop_pad
         self.min_plate_width = min_plate_width
         self.use_tracking = use_tracking
         self.read_interval = read_interval
         self.locked_interval = locked_interval
 
-        self.detector = YOLO(detector_weights)
-        self.reader = YOLO(reader_weights)
+        det_resolved, det_onnx_sz = _resolve_weights(detector_weights, self.device)
+        read_resolved, read_onnx_sz = _resolve_weights(reader_weights, self.device)
+        self.plate_imgsz = det_onnx_sz or plate_imgsz
+        self.reader_imgsz = read_onnx_sz or reader_imgsz
+        self.detector_weights_loaded = det_resolved
+        self.reader_weights_loaded = read_resolved
+
+        self.detector = YOLO(det_resolved, task="detect")
+        self.reader = YOLO(read_resolved, task="detect")
         # Optional fallback plate detectors (used ONLY when primary finds 0 plates, e.g. angled motorcycles)
         default_fallbacks = [
             "models/sompote_plate_detector.pt",
             "models/hurricane_plate_detector.pt",
         ]
         fb_paths = fallback_detectors if fallback_detectors is not None else default_fallbacks
-        self.fallback_detectors: List[YOLO] = [
-            YOLO(p) for p in fb_paths if p != detector_weights and Path(p).exists()
-        ]
+        self.fallback_detectors: List[Tuple[YOLO, int]] = []
+        for fp in fb_paths:
+            if fp != detector_weights and Path(fp).exists():
+                fb_resolved, fb_sz = _resolve_weights(fp, self.device)
+                self.fallback_detectors.append((YOLO(fb_resolved, task="detect"), fb_sz or self.plate_imgsz))
         self.vote_tracker = PlateVoteTracker(window_size=25)
         self.frame_idx = 0
         self.total_logged = 0
@@ -282,7 +302,9 @@ class ThaiALPRPipeline:
         best = self._read_crop_single(crop)
 
         # Smart tilt-recovery ONLY for angled/square motorcycle plates with incomplete reads
-        if (cw / max(1, ch) < 1.65) and (best.char_count < 6 or best.char_conf < 0.72):
+        # On CPU, trigger only when severely incomplete (< 4 chars) to keep latency low
+        min_chars_for_tilt = 4 if self.device == "cpu" else 6
+        if (cw / max(1, ch) < 1.65) and (best.char_count < min_chars_for_tilt or (self.device != "cpu" and best.char_conf < 0.72)):
             best_score = best.char_count * best.char_conf + (0.5 if best.province_code else 0.0)
             for angle in (-11.0, 11.0):
                 cand = self._read_crop_single(self._rotate_crop(crop, angle))
@@ -343,11 +365,11 @@ class ThaiALPRPipeline:
         detections: List[PlateDetection] = []
         if (results.boxes is None or len(results.boxes) == 0) and self.fallback_detectors:
             # Try fallback detectors (e.g. Sompote / HurricaneOD) for angled motorcycle plates
-            for fb in self.fallback_detectors:
+            for fb, fb_imgsz in self.fallback_detectors:
                 fb_res = fb.predict(
                     frame_bgr,
                     conf=max(0.25, self.plate_conf - 0.05),
-                    imgsz=self.plate_imgsz,
+                    imgsz=fb_imgsz,
                     device=self.device,
                     verbose=False,
                 )[0]

@@ -7,7 +7,8 @@ services:
       - .env
     environment:
       - PORT=8000
-      - ALPR_FAST=${ALPR_FAST:-false}
+      - ALPR_FAST=${ALPR_FAST:-true}
+      - OMP_NUM_THREADS=2
     ports:
       - "8000:8000"
     healthcheck:

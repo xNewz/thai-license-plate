@@ -103,7 +103,7 @@ def _new_tracking_pipeline(plate_conf: float = 0.35, reader_conf: float = 0.25) 
     from ultralytics import YOLO
     from thai_alpr.tracker import PlateVoteTracker
 
-    pipe.detector = YOLO(DETECTOR_WEIGHTS)
+    pipe.detector = YOLO(_image_pipeline.detector_weights_loaded, task="detect")
     pipe.reader = _image_pipeline.reader
     pipe.fallback_detectors = _image_pipeline.fallback_detectors
     pipe.vote_tracker = PlateVoteTracker(window_size=25)
@@ -119,6 +119,12 @@ def _new_tracking_pipeline(plate_conf: float = 0.35, reader_conf: float = 0.25) 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     global _image_pipeline, _renderer
+    import torch
+
+    if not torch.cuda.is_available() and not torch.backends.mps.is_available():
+        cpu_threads = int(os.getenv("OMP_NUM_THREADS", "2"))
+        torch.set_num_threads(max(1, cpu_threads))
+
     _image_pipeline = ThaiALPRPipeline(
         detector_weights=DETECTOR_WEIGHTS,
         reader_weights=READER_WEIGHTS,
@@ -161,8 +167,8 @@ def health() -> Dict[str, Any]:
     return {
         "status": "ok",
         "device": _image_pipeline.device,
-        "detector": DETECTOR_WEIGHTS,
-        "reader": READER_WEIGHTS,
+        "detector": _image_pipeline.detector_weights_loaded,
+        "reader": _image_pipeline.reader_weights_loaded,
         "num_reader_classes": len(_image_pipeline.reader.names),
         "auth_enabled": quota_manager.enabled,
     }

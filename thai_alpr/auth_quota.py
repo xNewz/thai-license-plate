@@ -42,11 +42,15 @@ class QuotaManager:
         self._demo_buckets: Dict[str, Deque[float]] = defaultdict(deque)
 
     def _headers(self) -> Dict[str, str]:
-        return {
+        headers = {
             "apikey": self.service_key,
-            "Authorization": f"Bearer {self.service_key}",
             "Content-Type": "application/json",
         }
+        # New Supabase sb_secret_* keys are non-JWT and authenticate via 'apikey' header only;
+        # Legacy JWT service_role keys (eyJ...) also use Authorization: Bearer.
+        if not self.service_key.startswith("sb_secret_"):
+            headers["Authorization"] = f"Bearer {self.service_key}"
+        return headers
 
     def check_rate_limit(self, bucket_key: str, limit_per_min: int, is_demo: bool = False) -> None:
         now = time.time()
@@ -175,22 +179,26 @@ class QuotaManager:
             return
         try:
             # Atomic quota increment
-            requests.post(
+            r1 = requests.post(
                 f"{self.supabase_url}/rest/v1/rpc/increment_quota",
                 headers=self._headers(),
                 json={"p_user_id": ctx.user_id, "p_amount": cost},
                 timeout=5,
             )
+            if r1.status_code >= 300:
+                print(f"[WARN] increment_quota failed ({r1.status_code}): {r1.text}")
             # Update key last_used_at
-            requests.patch(
+            r2 = requests.patch(
                 f"{self.supabase_url}/rest/v1/api_keys",
                 headers=self._headers(),
                 params={"id": f"eq.{ctx.api_key_id}"},
                 json={"last_used_at": datetime.now(timezone.utc).isoformat()},
                 timeout=5,
             )
+            if r2.status_code >= 300:
+                print(f"[WARN] api_keys update failed ({r2.status_code}): {r2.text}")
             # Insert usage log
-            requests.post(
+            r3 = requests.post(
                 f"{self.supabase_url}/rest/v1/usage_logs",
                 headers=self._headers(),
                 json={
@@ -203,9 +211,10 @@ class QuotaManager:
                 },
                 timeout=5,
             )
-        except Exception:
-            # Never fail a valid inference response if telemetry logging hiccups
-            pass
+            if r3.status_code >= 300:
+                print(f"[WARN] usage_logs insert failed ({r3.status_code}): {r3.text}")
+        except Exception as exc:
+            print(f"[WARN] record_usage exception: {exc}")
 
 
 quota_manager = QuotaManager()

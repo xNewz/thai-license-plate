@@ -14,6 +14,7 @@ Endpoints:
     GET  /docs              - Interactive Swagger API documentation
 """
 
+from collections import deque
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
@@ -68,6 +69,7 @@ DEVICE = os.getenv("ALPR_DEVICE", "auto")
 _image_pipeline: Optional[ThaiALPRPipeline] = None
 _renderer: Optional[ThaiPlateRenderer] = None
 _infer_lock = threading.Lock()
+_recent_ms: deque = deque(maxlen=50)
 
 
 def _encode_b64_jpg(img: Optional[np.ndarray], quality: int = 88) -> Optional[str]:
@@ -191,6 +193,7 @@ app.add_middleware(
 )
 def health() -> Dict[str, Any]:
     assert _image_pipeline is not None
+    avg_ms = round(sum(_recent_ms) / len(_recent_ms), 1) if _recent_ms else None
     return {
         "status": "ok",
         "device": _image_pipeline.device,
@@ -198,6 +201,7 @@ def health() -> Dict[str, Any]:
         "reader": _image_pipeline.reader_weights_loaded,
         "num_reader_classes": len(_image_pipeline.reader.names),
         "auth_enabled": quota_manager.enabled,
+        "avg_inference_ms": avg_ms,
     }
 
 
@@ -243,6 +247,7 @@ async def demo_detect_image(
         _image_pipeline.reader_conf = 0.25
         dets = _image_pipeline.process_frame(img, return_debug=debug)
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    _recent_ms.append(elapsed_ms)
 
     vis = _renderer.draw(img, dets, fps=1000.0 / max(1e-3, elapsed_ms), device=_image_pipeline.device, total_logged=len(dets))
     ok, buf = cv2.imencode(".jpg", vis, [int(cv2.IMWRITE_JPEG_QUALITY), 88])
@@ -283,6 +288,7 @@ async def detect_image(
         _image_pipeline.reader_conf = reader_conf
         dets = _image_pipeline.process_frame(img, return_debug=debug)
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    _recent_ms.append(elapsed_ms)
 
     charged = 1 if len(dets) > 0 else 0
     if charged > 0:

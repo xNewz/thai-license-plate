@@ -81,6 +81,18 @@ export default function HomePage() {
   const [copiedSnippet, setCopiedSnippet] = useState(false);
   const [canDebug, setCanDebug] = useState(process.env.NODE_ENV === "development");
   const [debugMode, setDebugMode] = useState(false);
+  const [avgLatencyMs, setAvgLatencyMs] = useState<number | null>(null);
+
+  useEffect(() => {
+    fetch(`${API_BASE_URL}/health`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && typeof data.avg_inference_ms === "number" && data.avg_inference_ms > 0) {
+          setAvgLatencyMs(data.avg_inference_ms);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
@@ -215,8 +227,14 @@ export default function HomePage() {
                   <div className="text-xs text-muted-foreground">คลาสอักษร & จังหวัด</div>
                 </div>
                 <div>
-                  <div className="font-mono text-xl font-bold text-foreground">&lt;350ms</div>
-                  <div className="text-xs text-muted-foreground">ความเร็วต่อภาพ</div>
+                  <div className="font-mono text-xl font-bold text-foreground">
+                    {avgLatencyMs
+                      ? avgLatencyMs >= 1000
+                        ? `~${(avgLatencyMs / 1000).toFixed(1)}s`
+                        : `~${Math.round(avgLatencyMs)}ms`
+                      : "<1s"}
+                  </div>
+                  <div className="text-xs text-muted-foreground">ความเร็วเฉลี่ยต่อภาพ</div>
                 </div>
                 <div>
                   <div className="font-mono text-xl font-bold text-foreground">76+</div>

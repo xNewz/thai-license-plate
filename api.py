@@ -428,16 +428,27 @@ async def websocket_stream(
 @app.get(
     "/stream/mjpeg",
     summary="Live MJPEG Video Stream",
-    description="สตรีมวิดีโอแบบ MJPEG พร้อมวาดกรอบป้ายและจังหวัดภาษาไทย สามารถฝังในแท็ก <img> ได้ทันที",
+    description="สตรีมวิดีโอแบบ MJPEG พร้อมวาดกรอบป้ายและจังหวัดภาษาไทย (ต้องส่ง X-API-Key หรือ ?api_key=... แพ็กเกจ Pro ขึ้นไป)",
     tags=["Streaming"],
 )
 def mjpeg_stream(
-    source: str = Query("0", description="Webcam index (0), video path, or RTSP URL"),
+    source: str = Query("0", description="Webcam index (0, local only), video path (local only), or RTSP URL"),
     plate_conf: float = Query(0.35, ge=0.05, le=0.95),
     reader_conf: float = Query(0.25, ge=0.05, le=0.95),
+    auth: AuthContext = Depends(require_video_api_key),
 ):
-    """Live annotated MJPEG stream suitable for <img src='/stream/mjpeg?source=0' />."""
+    """Live annotated MJPEG stream suitable for <img src='/stream/mjpeg?source=rtsp://...&api_key=...' />."""
     assert _renderer is not None
+
+    # In production (auth enabled), only allow RTSP/HTTP camera streams — block arbitrary local file access
+    if quota_manager.enabled:
+        allowed_prefixes = ("rtsp://", "rtsps://", "http://", "https://")
+        if not source.lower().startswith(allowed_prefixes):
+            raise HTTPException(
+                status_code=400,
+                detail="In production mode, 'source' must be an rtsp://, rtsps://, http://, or https:// stream URL.",
+            )
+
     src: Any = int(source) if source.isdigit() else source
     cap = cv2.VideoCapture(src)
     if not cap.isOpened():
@@ -447,6 +458,7 @@ def mjpeg_stream(
 
     def _gen() -> Generator[bytes, None, None]:
         fps_ema = 0.0
+        frames_sent = 0
         try:
             while True:
                 ok, frame = cap.read()
@@ -458,6 +470,18 @@ def mjpeg_stream(
                 dt = max(1e-6, time.perf_counter() - t0)
                 inst_fps = 1.0 / dt
                 fps_ema = inst_fps if fps_ema == 0.0 else (0.85 * fps_ema + 0.15 * inst_fps)
+                frames_sent += 1
+
+                # Charge 1 request credit every 30 streamed frames
+                if frames_sent % 30 == 1:
+                    quota_manager.record_usage(
+                        auth,
+                        "/stream/mjpeg",
+                        len(dets),
+                        dt * 1000.0,
+                        cost=1,
+                        status_code=200,
+                    )
 
                 vis = _renderer.draw(frame, dets, fps=fps_ema, device=pipe.device, total_logged=len(dets))
                 ok_enc, buf = cv2.imencode(".jpg", vis, [int(cv2.IMWRITE_JPEG_QUALITY), 80])

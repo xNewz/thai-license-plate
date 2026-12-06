@@ -189,6 +189,41 @@ begin
 end;
 $$;
 
+-- Admin directly grants/changes a user's package without requiring a slip order
+create or replace function public.admin_grant_package(
+  p_user_id uuid,
+  p_package_slug text,
+  p_days integer default 30,
+  p_reset_usage boolean default true
+)
+returns void
+language plpgsql
+security definer set search_path = public
+as $$
+declare
+  v_pkg public.packages%rowtype;
+begin
+  if not public.is_admin() then
+    raise exception 'Permission denied: admin only';
+  end if;
+
+  select * into v_pkg from public.packages where slug = p_package_slug;
+  if not found then
+    raise exception 'Package not found: %', p_package_slug;
+  end if;
+
+  update public.profiles
+  set package_slug = v_pkg.slug,
+      quota_limit = v_pkg.quota_limit,
+      quota_used = case when p_reset_usage then 0 else quota_used end,
+      plan_expires_at = case
+        when v_pkg.slug = 'free' then null
+        else now() + make_interval(days => greatest(1, p_days))
+      end
+  where id = p_user_id;
+end;
+$$;
+
 -- Service-role atomic quota increment called by FastAPI backend
 create or replace function public.increment_quota(p_user_id uuid, p_amount integer default 1)
 returns integer

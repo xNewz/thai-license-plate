@@ -1,0 +1,12 @@
+.git/
+.venv/
+venv/
+web/
+training/
+test_output/
+logs/
+models/
+__pycache__/
+*.pyc
+.env
+.DS_Store

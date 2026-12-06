@@ -18,6 +18,7 @@ import {
   Plus,
   QrCode,
   RefreshCw,
+  ScanLine,
   Trash2,
   Upload,
   XCircle,
@@ -66,9 +67,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { DashboardImageScanner } from "@/components/DashboardImageScanner";
 import { cn } from "@/lib/utils";
 
-type SectionTab = "overview" | "keys" | "billing" | "logs";
+type SectionTab = "overview" | "detect" | "keys" | "billing" | "logs";
 
 function DashboardInner() {
   const router = useRouter();
@@ -97,6 +99,9 @@ function DashboardInner() {
   const [slipNote, setSlipNote] = useState("");
   const [submittingSlip, setSubmittingSlip] = useState(false);
   const [orderFeedback, setOrderFeedback] = useState<string | null>(null);
+
+  // Production Image Detection API key (shared with /live)
+  const [detectApiKey, setDetectApiKey] = useState("");
 
   const loadAll = useCallback(
     async (silent = false) => {
@@ -142,10 +147,24 @@ function DashboardInner() {
   }, [loadAll]);
 
   useEffect(() => {
+    if (typeof window === "undefined") return;
+    const saved =
+      localStorage.getItem("thaiplate_api_key") ||
+      sessionStorage.getItem("thaiplate_live_key") ||
+      "";
+    if (saved) setDetectApiKey(saved);
+  }, []);
+
+  useEffect(() => {
     const buy = searchParams.get("buy");
     if (buy && buy !== "free") {
       setSelectedPkgSlug(buy);
       setActiveTab("billing");
+      return;
+    }
+    const tab = searchParams.get("tab") as SectionTab | null;
+    if (tab && ["overview", "detect", "keys", "billing", "logs"].includes(tab)) {
+      setActiveTab(tab);
     }
   }, [searchParams]);
 
@@ -176,6 +195,11 @@ function DashboardInner() {
       });
       if (error) throw error;
       setCreatedRawKey(rawKey);
+      setDetectApiKey(rawKey);
+      if (typeof window !== "undefined") {
+        localStorage.setItem("thaiplate_api_key", rawKey);
+        sessionStorage.setItem("thaiplate_live_key", rawKey);
+      }
       setNewKeyName("Production Key");
       await loadAll(true);
     } catch (err) {
@@ -189,6 +213,19 @@ function DashboardInner() {
     if (!confirm("ต้องการยกเลิก API Key นี้หรือไม่?")) return;
     await getSupabase().from("api_keys").update({ is_active: false }).eq("id", id);
     await loadAll(true);
+  }
+
+  function updateDetectApiKey(val: string) {
+    setDetectApiKey(val);
+    if (typeof window !== "undefined") {
+      const trimmed = val.trim();
+      if (trimmed) {
+        localStorage.setItem("thaiplate_api_key", trimmed);
+        sessionStorage.setItem("thaiplate_live_key", trimmed);
+      } else {
+        localStorage.removeItem("thaiplate_api_key");
+      }
+    }
   }
 
   async function handleSubmitSlip(e: React.FormEvent) {
@@ -270,6 +307,7 @@ function DashboardInner() {
 
   const navItems: { id: SectionTab; label: string; icon: typeof LayoutDashboard; badge?: number }[] = [
     { id: "overview", label: "ภาพรวม", icon: LayoutDashboard },
+    { id: "detect", label: "ตรวจจับผ่านรูป", icon: ScanLine },
     { id: "keys", label: "API Keys", icon: KeyRound, badge: activeKeyCount },
     { id: "billing", label: "แพ็กเกจ & เติมเงิน", icon: CreditCard },
     { id: "logs", label: "ประวัติการใช้งาน", icon: Activity },
@@ -493,7 +531,22 @@ function DashboardInner() {
           </div>
         )}
 
-        {/* TAB 2: API KEYS */}
+        {/* TAB 2: PRODUCTION IMAGE DETECTION (QUOTA-BILLED) */}
+        {activeTab === "detect" && (
+          <DashboardImageScanner
+            profile={profile}
+            remaining={remaining}
+            apiKey={detectApiKey}
+            onApiKeyChange={updateDetectApiKey}
+            onOpenCreateKey={() => {
+              setCreatedRawKey(null);
+              setKeyDialogOpen(true);
+            }}
+            onQuotaChanged={() => loadAll(true)}
+          />
+        )}
+
+        {/* TAB 3: API KEYS */}
         {activeTab === "keys" && (
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0">

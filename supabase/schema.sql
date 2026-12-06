@@ -113,6 +113,27 @@ create table if not exists public.usage_logs (
 
 create index if not exists idx_usage_logs_user_time on public.usage_logs(user_id, created_at desc);
 
+-- 6. Detection History (persistent image scan records from Dashboard)
+create table if not exists public.detection_history (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  filename text not null default '',
+  plate_text text not null default '',
+  province_th text not null default '',
+  province_code text not null default '',
+  char_conf double precision not null default 0,
+  province_conf double precision not null default 0,
+  plates_count integer not null default 0,
+  charged integer not null default 0,
+  inference_ms double precision not null default 0,
+  detections jsonb not null default '[]'::jsonb,
+  thumbnail_base64 text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_detection_history_user_time
+  on public.detection_history(user_id, created_at desc);
+
 -- ============================================================================
 -- Helper & Atomic RPC Functions
 -- ============================================================================
@@ -249,6 +270,7 @@ alter table public.profiles enable row level security;
 alter table public.api_keys enable row level security;
 alter table public.slip_orders enable row level security;
 alter table public.usage_logs enable row level security;
+alter table public.detection_history enable row level security;
 
 -- Packages: readable by everyone
 drop policy if exists "packages_public_read" on public.packages;
@@ -277,6 +299,15 @@ create policy "slip_orders_insert_own" on public.slip_orders
 drop policy if exists "usage_logs_select_own_or_admin" on public.usage_logs;
 create policy "usage_logs_select_own_or_admin" on public.usage_logs
   for select using (auth.uid() = user_id or public.is_admin());
+
+-- Detection history: users manage their own records; admins can read all
+drop policy if exists "detection_history_own_all" on public.detection_history;
+create policy "detection_history_own_all" on public.detection_history
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+drop policy if exists "detection_history_admin_select" on public.detection_history;
+create policy "detection_history_admin_select" on public.detection_history
+  for select using (public.is_admin());
 
 -- ============================================================================
 -- Storage bucket for PromptPay slips

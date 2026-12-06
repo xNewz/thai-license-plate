@@ -79,6 +79,32 @@ export interface UsageLogRecord {
   created_at: string;
 }
 
+export interface DetectionHistoryRecord {
+  id: string;
+  user_id: string;
+  filename: string;
+  plate_text: string;
+  province_th: string;
+  province_code: string;
+  char_conf: number;
+  province_conf: number;
+  plates_count: number;
+  charged: number;
+  inference_ms: number;
+  detections: {
+    plate_text: string;
+    province_th: string;
+    province_en: string;
+    province_code: string;
+    plate_conf: number;
+    char_conf: number;
+    province_conf: number;
+    bbox: { x1: number; y1: number; x2: number; y2: number };
+  }[];
+  thumbnail_base64?: string | null;
+  created_at: string;
+}
+
 export const DEFAULT_PACKAGES: PackageTier[] = [
   {
     slug: "free",

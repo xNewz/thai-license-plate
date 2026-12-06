@@ -50,6 +50,7 @@ class ThaiALPRPipeline:
         self,
         detector_weights: str = "models/plate_detector.pt",
         reader_weights: str = "models/plate_reader.pt",
+        fallback_detectors: Optional[List[str]] = None,
         device: str = "auto",
         plate_conf: float = 0.35,
         reader_conf: float = 0.25,
@@ -75,6 +76,15 @@ class ThaiALPRPipeline:
 
         self.detector = YOLO(detector_weights)
         self.reader = YOLO(reader_weights)
+        # Optional fallback plate detectors (used ONLY when primary finds 0 plates, e.g. angled motorcycles)
+        default_fallbacks = [
+            "models/sompote_plate_detector.pt",
+            "models/hurricane_plate_detector.pt",
+        ]
+        fb_paths = fallback_detectors if fallback_detectors is not None else default_fallbacks
+        self.fallback_detectors: List[YOLO] = [
+            YOLO(p) for p in fb_paths if p != detector_weights and Path(p).exists()
+        ]
         self.vote_tracker = PlateVoteTracker(window_size=25)
         self.frame_idx = 0
         self.total_logged = 0
@@ -123,10 +133,10 @@ class ThaiALPRPipeline:
             crop = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
         return crop
 
-    def _read_crop(self, crop: np.ndarray):
+    def _run_reader_symbols(self, crop: np.ndarray, conf_override: Optional[float] = None) -> List[RawSymbol]:
         res = self.reader.predict(
             crop,
-            conf=self.reader_conf,
+            conf=conf_override if conf_override is not None else self.reader_conf,
             imgsz=self.reader_imgsz,
             device=self.device,
             verbose=False,
@@ -147,8 +157,140 @@ class ThaiALPRPipeline:
                         y2=float(box[3]),
                     )
                 )
+        return symbols
+
+    @staticmethod
+    def _rotate_crop(crop: np.ndarray, angle_deg: float) -> np.ndarray:
+        h, w = crop.shape[:2]
+        M = cv2.getRotationMatrix2D((w * 0.5, h * 0.5), angle_deg, 1.0)
+        return cv2.warpAffine(crop, M, (w, h), borderMode=cv2.BORDER_REPLICATE)
+
+    def _read_crop_single(self, crop: np.ndarray):
         ch, cw = crop.shape[:2]
+        symbols = self._run_reader_symbols(crop)
+
+        # Detect Thai 3-row motorcycle plate:
+        # Either square/tall crop (cw/ch < 1.6) with province in middle row
+        from .mappings import is_province_class
+
+        prov_syms = [s for s in symbols if is_province_class(s.class_name)]
+        best_prov = max(prov_syms, key=lambda s: s.conf) if prov_syms else None
+        is_moto_layout = (
+            best_prov is not None
+            and (cw / max(1, ch) < 1.6)
+            and (0.20 <= best_prov.cy / max(1, ch) <= 0.68)
+        )
+
+        if is_moto_layout and best_prov is not None:
+            py1 = int(best_prov.y1)
+            py2 = int(best_prov.y2)
+            ph = max(12, py2 - py1)
+
+            # 1. Top row (prefix above province): compare full-crop top symbols vs isolated top strip
+            full_top_syms = [
+                RawSymbol(
+                    class_name=s.class_name,
+                    conf=s.conf,
+                    x1=s.x1,
+                    y1=float(ch * 0.10),
+                    x2=s.x2,
+                    y2=float(ch * 0.30),
+                )
+                for s in symbols
+                if (not is_province_class(s.class_name)) and s.cy < py1 + ph * 0.15
+            ]
+
+            top_y2 = min(ch, py1 + int(ph * 0.25))
+            top_strip = crop[0:top_y2, :]
+            strip_top_syms: List[RawSymbol] = []
+            if top_strip.size > 0 and top_strip.shape[0] >= 12:
+                pad_b = int(top_strip.shape[0] * 0.45)
+                pad_t = int(top_strip.shape[0] * 0.15)
+                pad_x = max(20, int(top_strip.shape[1] * 0.14))
+                top_padded = cv2.copyMakeBorder(
+                    top_strip, pad_t, pad_b, pad_x, pad_x, cv2.BORDER_CONSTANT, value=(235, 235, 235)
+                )
+                raw_top = self._run_reader_symbols(top_padded, conf_override=max(0.20, self.reader_conf))
+                for s in raw_top:
+                    if not is_province_class(s.class_name):
+                        strip_top_syms.append(
+                            RawSymbol(
+                                class_name=s.class_name,
+                                conf=s.conf,
+                                x1=s.x1,
+                                y1=float(ch * 0.10),
+                                x2=s.x2,
+                                y2=float(ch * 0.30),
+                            )
+                        )
+
+            score_full_top = sum(s.conf for s in full_top_syms)
+            score_strip_top = sum(s.conf for s in strip_top_syms)
+            top_syms = full_top_syms if score_full_top >= score_strip_top else strip_top_syms
+
+            # 2. Bottom row (digits below province): compare full-crop bottom vs isolated bottom strip
+            full_bot_syms = [
+                RawSymbol(
+                    class_name=s.class_name,
+                    conf=s.conf,
+                    x1=s.x1,
+                    y1=float(ch * 0.65),
+                    x2=s.x2,
+                    y2=float(ch * 0.88),
+                )
+                for s in symbols
+                if s.class_name.isdigit() and s.cy > py2 - ph * 0.15
+            ]
+
+            bot_y1 = max(0, py2 - int(ph * 0.15))
+            bot_y2 = min(ch, py2 + int(ph * 2.3))
+            bot_strip = crop[bot_y1:bot_y2, :]
+            strip_bot_syms: List[RawSymbol] = []
+            if bot_strip.size > 0 and bot_strip.shape[0] >= 12:
+                pad_b = int(bot_strip.shape[0] * 0.45)
+                pad_t = int(bot_strip.shape[0] * 0.15)
+                pad_x = max(20, int(bot_strip.shape[1] * 0.14))
+                bot_padded = cv2.copyMakeBorder(
+                    bot_strip, pad_t, pad_b, pad_x, pad_x, cv2.BORDER_CONSTANT, value=(235, 235, 235)
+                )
+                raw_bot = self._run_reader_symbols(bot_padded, conf_override=max(0.18, self.reader_conf - 0.05))
+                for s in raw_bot:
+                    if s.class_name.isdigit():
+                        strip_bot_syms.append(
+                            RawSymbol(
+                                class_name=s.class_name,
+                                conf=s.conf,
+                                x1=s.x1,
+                                y1=float(ch * 0.65),
+                                x2=s.x2,
+                                y2=float(ch * 0.88),
+                            )
+                        )
+
+            score_full_bot = sum(s.conf for s in full_bot_syms)
+            score_strip_bot = sum(s.conf for s in strip_bot_syms)
+            bot_syms = strip_bot_syms if score_strip_bot >= score_full_bot else full_bot_syms
+
+            if top_syms and bot_syms:
+                combined = top_syms + bot_syms + [best_prov]
+                return parse_plate_detections(combined, plate_width=float(cw), plate_height=float(ch))
+
         return parse_plate_detections(symbols, plate_width=float(cw), plate_height=float(ch))
+
+    def _read_crop(self, crop: np.ndarray):
+        ch, cw = crop.shape[:2]
+        best = self._read_crop_single(crop)
+
+        # Smart tilt-recovery ONLY for angled/square motorcycle plates with incomplete reads
+        if (cw / max(1, ch) < 1.65) and (best.char_count < 6 or best.char_conf < 0.72):
+            best_score = best.char_count * best.char_conf + (0.5 if best.province_code else 0.0)
+            for angle in (-11.0, 11.0):
+                cand = self._read_crop_single(self._rotate_crop(crop, angle))
+                cand_score = cand.char_count * cand.char_conf + (0.5 if cand.province_code else 0.0)
+                if cand_score > best_score:
+                    best = cand
+                    best_score = cand_score
+        return best
 
     def _log_detection(self, det: PlateDetection, crop: np.ndarray) -> None:
         if not self.log_dir or not self._csv_path or not self._jsonl_path or not self._crops_dir:
@@ -199,6 +341,20 @@ class ThaiALPRPipeline:
             )[0]
 
         detections: List[PlateDetection] = []
+        if (results.boxes is None or len(results.boxes) == 0) and self.fallback_detectors:
+            # Try fallback detectors (e.g. Sompote / HurricaneOD) for angled motorcycle plates
+            for fb in self.fallback_detectors:
+                fb_res = fb.predict(
+                    frame_bgr,
+                    conf=max(0.25, self.plate_conf - 0.05),
+                    imgsz=self.plate_imgsz,
+                    device=self.device,
+                    verbose=False,
+                )[0]
+                if fb_res.boxes is not None and len(fb_res.boxes) > 0:
+                    results = fb_res
+                    break
+
         if results.boxes is None or len(results.boxes) == 0:
             if self.frame_idx % 60 == 0:
                 self.vote_tracker.cleanup(self.frame_idx)

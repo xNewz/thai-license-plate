@@ -105,6 +105,7 @@ def _new_tracking_pipeline(plate_conf: float = 0.35, reader_conf: float = 0.25) 
 
     pipe.detector = YOLO(DETECTOR_WEIGHTS)
     pipe.reader = _image_pipeline.reader
+    pipe.fallback_detectors = _image_pipeline.fallback_detectors
     pipe.vote_tracker = PlateVoteTracker(window_size=25)
     pipe.frame_idx = 0
     pipe.total_logged = 0

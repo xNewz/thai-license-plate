@@ -532,7 +532,7 @@ export default function DocsPage() {
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 px-4 py-8 sm:px-8 lg:px-10">
+      <div className="min-w-0 flex-1 px-4 py-8 sm:px-8 lg:px-10">
         {/* Breadcrumb */}
         <div className="mb-6 flex items-center gap-1.5 text-xs text-muted-foreground">
           <BookOpen className="h-3.5 w-3.5" />

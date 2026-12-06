@@ -76,6 +76,7 @@ export default function LiveCameraPage() {
 
   // Camera & WebSocket state
   const [apiKey, setApiKey] = useState("");
+  const [showKeyPanel, setShowKeyPanel] = useState(true);
   const [facingMode, setFacingMode] = useState<"environment" | "user">("environment");
   const [running, setRunning] = useState(false);
   const [wsConnected, setWsConnected] = useState(false);
@@ -95,7 +96,10 @@ export default function LiveCameraPage() {
 
   useEffect(() => {
     const saved = typeof window !== "undefined" ? sessionStorage.getItem("thaiplate_live_key") : null;
-    if (saved) setApiKey(saved);
+    if (saved) {
+      setApiKey(saved);
+      setShowKeyPanel(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -261,6 +265,7 @@ export default function LiveCameraPage() {
     }
     if (typeof window !== "undefined" && apiKey.trim()) {
       sessionStorage.setItem("thaiplate_live_key", apiKey.trim());
+      setShowKeyPanel(false);
     }
 
     stopCamera();
@@ -438,13 +443,13 @@ export default function LiveCameraPage() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
+    <div className="mx-auto w-full max-w-7xl space-y-4 px-3 py-4 sm:space-y-6 sm:px-6 sm:py-8">
+      {/* Compact Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <h1 className="text-xl font-semibold tracking-tight text-foreground">
-              Live Camera Scanner
+            <h1 className="text-base font-semibold tracking-tight text-foreground sm:text-xl">
+              Live Camera
             </h1>
             <Badge
               variant="outline"
@@ -461,70 +466,60 @@ export default function LiveCameraPage() {
                   wsConnected ? "bg-emerald-400 animate-pulse" : "bg-muted-foreground"
                 )}
               />
-              {wsConnected ? `LIVE · ${latencyMs.toFixed(0)} ms` : "OFFLINE"}
+              {wsConnected ? `LIVE · ${latencyMs.toFixed(0)}ms` : "OFFLINE"}
             </Badge>
           </div>
-          <p className="mt-1 text-xs text-muted-foreground">
+          <p className="hidden sm:block mt-1 text-xs text-muted-foreground">
             เปิดกล้องอ่านป้ายทะเบียนไทย + จังหวัดแบบ Real-Time · คิดโควตาเฉพาะเมื่อตรวจจับป้ายได้จริง
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           {quotaRemaining !== null && (
-            <Badge variant="secondary" className="font-mono text-xs">
-              โควตาคงเหลือ: {quotaRemaining.toLocaleString()}
+            <Badge variant="secondary" className="font-mono text-[11px]">
+              โควตา: {quotaRemaining.toLocaleString()}
             </Badge>
           )}
           <Button
             variant="outline"
-            size="sm"
-            onClick={() => {
-              const next = facingMode === "environment" ? "user" : "environment";
-              setFacingMode(next);
-              if (running) startCamera(next);
-            }}
+            size="xs"
+            onClick={() => setShowKeyPanel((v) => !v)}
+            className="h-8 gap-1.5"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
-            สลับกล้อง ({facingMode === "environment" ? "หลัง" : "หน้า"})
+            <KeyRound className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">{apiKey ? "เปลี่ยน Key" : "ใส่ API Key"}</span>
           </Button>
-          {running ? (
-            <Button variant="destructive" size="sm" onClick={stopCamera}>
-              <CameraOff className="h-3.5 w-3.5" /> หยุดกล้อง
-            </Button>
-          ) : (
-            <Button size="sm" onClick={() => startCamera()}>
-              <Camera className="h-3.5 w-3.5" /> เปิดกล้อง
-            </Button>
-          )}
         </div>
       </div>
 
-      {/* API Key Bar */}
-      <Card>
-        <CardContent className="flex flex-wrap items-end gap-3 pt-5">
-          <div className="flex-1 min-w-[240px] space-y-1.5">
-            <Label htmlFor="live-key" className="text-xs flex items-center gap-1.5">
-              <KeyRound className="h-3.5 w-3.5 text-muted-foreground" />
-              API Key (Pro / Business)
-            </Label>
-            <Input
-              id="live-key"
-              type="password"
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder="lpr_live_..."
-              className="font-mono text-xs h-9"
-              disabled={running}
-            />
-          </div>
-          <Link
-            href="/dashboard"
-            className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-9")}
-          >
-            คัดลอกคีย์จาก Dashboard
-          </Link>
-        </CardContent>
-      </Card>
+      {/* Collapsible API Key Bar (auto-hidden once saved so camera stays on top on mobile) */}
+      {showKeyPanel && (
+        <Card>
+          <CardContent className="flex flex-col gap-3 pt-4 sm:flex-row sm:items-end">
+            <div className="w-full min-w-0 flex-1 space-y-1.5">
+              <Label htmlFor="live-key" className="text-xs flex items-center gap-1.5">
+                <KeyRound className="h-3.5 w-3.5 text-muted-foreground" />
+                API Key (Pro / Business)
+              </Label>
+              <Input
+                id="live-key"
+                type="password"
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                placeholder="lpr_live_..."
+                className="font-mono text-xs h-9 w-full"
+                disabled={running}
+              />
+            </div>
+            <Link
+              href="/dashboard"
+              className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-9 w-full sm:w-auto")}
+            >
+              คัดลอกคีย์จาก Dashboard
+            </Link>
+          </CardContent>
+        </Card>
+      )}
 
       {error && (
         <Alert variant="destructive">
@@ -533,17 +528,17 @@ export default function LiveCameraPage() {
         </Alert>
       )}
 
-      {/* Main Split: Live Video + Detection Feed */}
-      <div className="grid gap-6 lg:grid-cols-12">
-        {/* Left: Video + Canvas Overlay */}
-        <Card className="lg:col-span-8 overflow-hidden">
+      {/* Main Split: Camera First on Mobile + Thumb-Friendly Control Bar */}
+      <div className="grid gap-4 sm:gap-6 lg:grid-cols-12">
+        {/* Left: Video + Canvas Overlay + Touch Controls */}
+        <Card className="min-w-0 lg:col-span-8 overflow-hidden">
           <CardContent className="p-0">
-            <div className="relative aspect-video w-full bg-black flex items-center justify-center overflow-hidden">
+            <div className="relative aspect-[3/4] sm:aspect-video w-full bg-black flex items-center justify-center overflow-hidden">
               <video
                 ref={videoRef}
                 playsInline
                 muted
-                className="h-full w-full object-contain"
+                className="h-full w-full object-cover sm:object-contain"
               />
               <canvas
                 ref={overlayRef}
@@ -551,25 +546,61 @@ export default function LiveCameraPage() {
               />
               <canvas ref={captureRef} className="hidden" />
 
+              {/* Floating Camera Flip Button on Video (easy thumb tap) */}
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  const next = facingMode === "environment" ? "user" : "environment";
+                  setFacingMode(next);
+                  if (running) startCamera(next);
+                }}
+                className="absolute right-3 top-3 z-10 h-9 gap-1.5 bg-background/80 backdrop-blur border border-border/80"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span className="text-xs">กล้อง{facingMode === "environment" ? "หลัง" : "หน้า"}</span>
+              </Button>
+
               {!running && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background/80 p-6 text-center">
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background/75 p-6 text-center">
                   <div className="flex h-12 w-12 items-center justify-center rounded-full border border-border bg-card">
                     <Radio className="h-5 w-5 text-muted-foreground" />
                   </div>
                   <div>
-                    <p className="text-sm font-medium text-foreground">กล้องยังไม่เปิดใช้งาน</p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      ใส่ API Key ด้านบนแล้วกด &quot;เปิดกล้อง&quot; เพื่อเริ่มตรวจจับป้ายทะเบียนแบบสด
+                    <p className="text-sm font-medium text-foreground">พร้อมสแกนป้ายทะเบียนสด</p>
+                    <p className="mt-1 text-xs text-muted-foreground max-w-xs">
+                      กดปุ่ม &quot;เปิดกล้อง&quot; ด้านล่างเพื่อเริ่มตรวจจับป้ายทะเบียนและจังหวัดแบบเรียลไทม์
                     </p>
                   </div>
                 </div>
               )}
             </div>
 
-            {/* Live active detections bar */}
+            {/* Big Thumb-Friendly Action Bar */}
+            <div className="flex items-center gap-2 border-t border-border bg-card p-3">
+              {running ? (
+                <Button
+                  variant="destructive"
+                  className="h-11 flex-1 text-sm font-semibold"
+                  onClick={stopCamera}
+                >
+                  <CameraOff className="h-4 w-4" /> หยุดกล้อง
+                </Button>
+              ) : (
+                <Button
+                  className="h-11 flex-1 text-sm font-semibold"
+                  onClick={() => startCamera()}
+                >
+                  <Camera className="h-4 w-4" /> เปิดกล้องสแกนป้าย
+                </Button>
+              )}
+            </div>
+
+            {/* Live active detections strip */}
             {currentDets.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 border-t border-border bg-card px-4 py-2.5">
-                <span className="text-xs text-muted-foreground">กำลังเห็นตอนนี้:</span>
+              <div className="flex flex-wrap items-center gap-2 border-t border-border bg-background/60 px-3 py-2.5">
+                <span className="text-[11px] text-muted-foreground">เห็นตอนนี้:</span>
                 {currentDets.map((d, i) => (
                   <Badge
                     key={i}

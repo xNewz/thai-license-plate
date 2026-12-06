@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, IBM_Plex_Sans_Thai, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { Navbar } from "@/components/Navbar";
+import { MobileBottomNav } from "@/components/MobileBottomNav";
 import { cn } from "@/lib/utils";
 
 const geist = Geist({
@@ -38,9 +39,10 @@ export default function RootLayout({
       lang="th"
       className={cn("dark", geist.variable, ibmThai.variable, jetbrainsMono.variable)}
     >
-      <body className="min-h-screen bg-background font-sans text-foreground antialiased">
+      <body className="min-h-screen overflow-x-hidden bg-background font-sans text-foreground antialiased">
         <Navbar />
-        <main>{children}</main>
+        <main className="pb-20 md:pb-0">{children}</main>
+        <MobileBottomNav />
       </body>
     </html>
   );

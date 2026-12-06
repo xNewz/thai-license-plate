@@ -334,7 +334,7 @@ function DashboardInner() {
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 p-4 sm:p-6 lg:p-8 space-y-6">
+      <div className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8 space-y-6">
         {/* Top Page Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>

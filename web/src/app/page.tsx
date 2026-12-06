@@ -4,14 +4,21 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
   ArrowRight,
+  Building2,
+  Camera,
   Check,
+  CheckCircle2,
   Code2,
   Copy,
   Cpu,
   Image as ImageIcon,
+  Layers,
   Loader2,
   MapPin,
+  ParkingSquare,
+  ShieldCheck,
   Terminal,
+  Truck,
   Upload,
   Zap,
 } from "lucide-react";
@@ -33,6 +40,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
@@ -59,10 +67,12 @@ export default function HomePage() {
   const [packages, setPackages] = useState<PackageTier[]>(DEFAULT_PACKAGES);
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [dragActive, setDragActive] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<DemoResult | null>(null);
   const [copiedJson, setCopiedJson] = useState(false);
+  const [copiedSnippet, setCopiedSnippet] = useState(false);
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
@@ -127,98 +137,239 @@ export default function HomePage() {
       )
     : "";
 
+  const curlSnippet = `curl -X POST "${API_BASE_URL}/detect/image" \\\n  -H "X-API-Key: lpr_live_YOUR_API_KEY" \\\n  -F "file=@car.jpg"`;
+
   return (
     <div className="min-h-screen">
-      {/* Hero */}
-      <section className="relative border-b border-border">
-        <div className="mx-auto max-w-5xl px-4 py-20 sm:px-6 lg:py-28 text-center">
-          <Badge variant="secondary" className="mb-6 gap-2 px-3 py-1 font-normal text-xs">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-            2-Stage YOLO · 124 Classes · อ่านป้ายไทย + จังหวัดครบ 76 รหัส
-          </Badge>
+      {/* HERO: 2-Column Split with Architectural Grid + Live API Inspector Visual */}
+      <section className="relative overflow-hidden border-b border-border bg-grid-subtle">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 top-0 h-[480px] bg-[radial-gradient(ellipse_at_top,rgba(255,255,255,0.07),transparent_65%)]"
+        />
 
-          <h1 className="mx-auto max-w-3xl text-4xl font-bold tracking-tight text-foreground sm:text-5xl lg:text-6xl">
-            API อ่านป้ายทะเบียนไทย
-            <span className="block text-muted-foreground mt-1">
-              แม่นยำระดับ Real-Time ไม่พึ่ง OCR ทั่วไป
-            </span>
-          </h1>
+        <div className="relative mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-24">
+          <div className="grid items-center gap-12 lg:grid-cols-12">
+            {/* Left Copy */}
+            <div className="lg:col-span-7 space-y-6">
+              <div className="inline-flex items-center gap-2 rounded-full border border-border bg-card/80 px-3.5 py-1 text-xs text-muted-foreground backdrop-blur">
+                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                <span>Thai ALPR Engine v2 · 2-Stage Specialized YOLO</span>
+              </div>
 
-          <p className="mx-auto mt-6 max-w-2xl text-base text-muted-foreground sm:text-lg leading-relaxed">
-            ตรวจจับตำแหน่งป้าย หมวดอักษร ตัวเลข และจังหวัดด้วยโมเดล Object Detection
-            เฉพาะทางสำหรับป้ายทะเบียนไทย รองรับทั้ง Image REST API, Video Tracking และ WebSocket
-          </p>
+              <h1 className="text-4xl font-bold tracking-tight text-foreground sm:text-5xl lg:text-[54px] lg:leading-[1.12]">
+                API อ่านป้ายทะเบียนไทย
+                <span className="block text-muted-foreground mt-1">
+                  แม่นยำระดับ Production พร้อมระบุจังหวัด
+                </span>
+              </h1>
 
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-            <Link
-              href="/login"
-              className={cn(buttonVariants({ size: "lg" }), "h-10 px-6 font-medium")}
-            >
-              รับ API Key ฟรี 100 ครั้ง/เดือน
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-            <a
-              href="#playground"
-              className={cn(
-                buttonVariants({ variant: "outline", size: "lg" }),
-                "h-10 px-6 font-medium"
-              )}
-            >
-              ทดลองอัปโหลดรูป
-            </a>
-          </div>
+              <p className="max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">
+                สร้างมาเพื่อป้ายทะเบียนไทยโดยเฉพาะ ด้วยโมเดล Object Detection 124 คลาส
+                อ่านทั้งหมวดอักษร ตัวเลข และจังหวัด 76 รหัสได้ตรงๆ โดยไม่พึ่ง OCR ทั่วไป
+              </p>
 
-          {/* Bento Metrics */}
-          <div className="mt-16 grid gap-4 sm:grid-cols-3 text-left">
-            {[
-              {
-                icon: Cpu,
-                label: "Dedicated Model",
-                title: "2-Stage Thai YOLO",
-                desc: "แยกโมเดลจับป้ายและโมเดลอ่านอักษร 0–9, ก–ฮ และจังหวัดโดยตรง ไม่ใช้ OCR ทั่วไป",
-              },
-              {
-                icon: MapPin,
-                label: "Province Support",
-                title: "ครบทุกจังหวัด + เบตง",
-                desc: "คืนค่าทั้งชื่อภาษาไทย อังกฤษ รหัส 3 ตัวอักษร และค่าความมั่นใจแยกตัวอักษร/จังหวัด",
-              },
-              {
-                icon: Zap,
-                label: "Production Ready",
-                title: "REST · Video · WebSocket",
-                desc: "มี ByteTrack โหวตผลข้ามเฟรม ลดอาการอ่านเพี้ยนจากรถเคลื่อนที่หรือแสงสะท้อน",
-              },
-            ].map((item) => (
-              <Card key={item.title} className="bg-card/50">
-                <CardHeader className="pb-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-mono text-muted-foreground">{item.label}</span>
-                    <item.icon className="h-4 w-4 text-muted-foreground" />
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <Link
+                  href="/login"
+                  className={cn(buttonVariants({ size: "lg" }), "h-11 px-6 text-sm font-semibold")}
+                >
+                  เริ่มต้นใช้งานฟรี 100 req/เดือน
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+                <a
+                  href="#playground"
+                  className={cn(
+                    buttonVariants({ variant: "outline", size: "lg" }),
+                    "h-11 px-6 text-sm font-medium bg-background/60 backdrop-blur"
+                  )}
+                >
+                  ทดลองอัปโหลดรูปจริง
+                </a>
+              </div>
+
+              {/* Spec Strip */}
+              <div className="grid grid-cols-3 gap-4 border-t border-border/80 pt-6 max-w-lg">
+                <div>
+                  <div className="font-mono text-xl font-bold text-foreground">124</div>
+                  <div className="text-xs text-muted-foreground">คลาสอักษร & จังหวัด</div>
+                </div>
+                <div>
+                  <div className="font-mono text-xl font-bold text-foreground">&lt;350ms</div>
+                  <div className="text-xs text-muted-foreground">ความเร็วต่อภาพ</div>
+                </div>
+                <div>
+                  <div className="font-mono text-xl font-bold text-foreground">76+</div>
+                  <div className="text-xs text-muted-foreground">จังหวัด + เบตง</div>
+                </div>
+              </div>
+            </div>
+
+            {/* Right Visual: Realistic API Inspector Window */}
+            <div className="lg:col-span-5">
+              <div className="rounded-xl border border-border bg-card shadow-2xl shadow-black/40 overflow-hidden">
+                {/* Window Chrome */}
+                <div className="flex items-center justify-between border-b border-border bg-background/60 px-4 py-2.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-full bg-zinc-700" />
+                    <span className="h-2.5 w-2.5 rounded-full bg-zinc-700" />
+                    <span className="h-2.5 w-2.5 rounded-full bg-zinc-700" />
                   </div>
-                  <CardTitle className="text-base pt-1">{item.title}</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-sm text-muted-foreground leading-relaxed">{item.desc}</p>
-                </CardContent>
-              </Card>
+                  <span className="font-mono text-[11px] text-muted-foreground">
+                    POST /detect/image
+                  </span>
+                  <Badge
+                    variant="outline"
+                    className="h-5 border-emerald-500/40 bg-emerald-500/10 px-1.5 font-mono text-[10px] text-emerald-400"
+                  >
+                    200 OK
+                  </Badge>
+                </div>
+
+                {/* Simulated Thai License Plate Output Card */}
+                <div className="p-5 space-y-4">
+                  <div className="flex items-center justify-between gap-4 rounded-lg border border-border bg-background p-4">
+                    {/* Authentic Mini Thai Plate Graphic */}
+                    <div className="flex flex-col items-center justify-center rounded-md border-2 border-zinc-300 bg-white px-4 py-2 text-zinc-950 shadow-sm min-w-[148px]">
+                      <span className="text-lg font-bold tracking-wider leading-tight">
+                        ชม 880
+                      </span>
+                      <span className="text-[11px] font-semibold tracking-tight text-zinc-700">
+                        กรุงเทพมหานคร
+                      </span>
+                    </div>
+
+                    <div className="flex-1 space-y-2 text-xs">
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Char Conf.</span>
+                        <span className="font-mono font-semibold text-foreground">95.0%</span>
+                      </div>
+                      <Progress value={95} className="h-1.5" />
+                      <div className="flex justify-between pt-0.5">
+                        <span className="text-muted-foreground">Province</span>
+                        <span className="font-mono font-semibold text-emerald-400">BKK · 86.0%</span>
+                      </div>
+                      <Progress value={86} className="h-1.5" />
+                    </div>
+                  </div>
+
+                  {/* JSON Preview */}
+                  <pre className="rounded-lg border border-border bg-background p-3.5 font-mono text-[11px] leading-relaxed text-muted-foreground overflow-x-auto">
+{`{
+  "count": 1,
+  "inference_ms": 142.4,
+  "detections": [
+    {
+      "plate_text": "ชม 880",
+      "province_th": "กรุงเทพมหานคร",
+      "province_code": "BKK",
+      "char_conf": 0.950,
+      "province_conf": 0.860
+    }
+  ]
+}`}
+                  </pre>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* USE CASES STRIP */}
+      <section className="border-b border-border bg-card/30">
+        <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+            {[
+              { icon: ParkingSquare, title: "Smart Parking", desc: "เปิดไม้กั้นลานจอดรถอัตโนมัติ" },
+              { icon: Building2, title: "หมู่บ้าน & คอนโด", desc: "บันทึกทะเบียนรถเข้า-ออก VMS" },
+              { icon: Truck, title: "โลจิสติกส์ & คลังสินค้า", desc: "ตรวจสอบรถขนส่งหน้าประตู" },
+              { icon: Camera, title: "CCTV & RTSP", desc: "เชื่อมต่อกล้องวงจรปิด Real-Time" },
+            ].map((u) => (
+              <div key={u.title} className="flex items-start gap-3">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-background text-muted-foreground">
+                  <u.icon className="h-4 w-4" />
+                </div>
+                <div>
+                  <div className="text-sm font-medium text-foreground">{u.title}</div>
+                  <div className="text-xs text-muted-foreground">{u.desc}</div>
+                </div>
+              </div>
             ))}
           </div>
         </div>
       </section>
 
-      {/* Live Playground */}
-      <section id="playground" className="mx-auto max-w-6xl px-4 py-20 sm:px-6">
+      {/* ARCHITECTURE: WHY 2-STAGE YOLO BEATS GENERIC OCR */}
+      <section className="mx-auto max-w-7xl px-4 py-20 sm:px-6">
+        <div className="max-w-2xl">
+          <p className="font-mono text-xs uppercase tracking-wider text-muted-foreground">
+            Architecture
+          </p>
+          <h2 className="mt-2 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+            ทำไมต้อง 2-Stage YOLO แทน OCR ทั่วไป
+          </h2>
+          <p className="mt-2 text-sm text-muted-foreground leading-relaxed">
+            OCR ทั่วไปมักอ่านพยัญชนะไทยที่คล้ายกันผิดพลาด (เช่น ข/ช, ด/ต, พ/ผ) และอ่านชื่อจังหวัดขนาดเล็กด้านล่างไม่ติด
+            เราจึงออกแบบ Pipeline เฉพาะสำหรับป้ายทะเบียนไทย 3 ขั้นตอน
+          </p>
+        </div>
+
+        <div className="mt-10 grid gap-5 md:grid-cols-3">
+          {[
+            {
+              step: "01",
+              icon: Cpu,
+              title: "Thai Plate Localization",
+              desc: "โมเดล YOLO Stage 1 ค้นหาตำแหน่งป้ายทะเบียนไทยอย่างแม่นยำ แม้รถเอียง ภาพมืด หรือมีหลายคันในเฟรมเดียว",
+            },
+            {
+              step: "02",
+              icon: Layers,
+              title: "124-Class Char & Province",
+              desc: "โมเดล Stage 2 จำแนกตัวเลข 0–9, พยัญชนะ ก–ฮ และจังหวัด 76 รหัสเป็น Object Class โดยตรง พร้อมจัดเรียงแถวอัตโนมัติ",
+            },
+            {
+              step: "03",
+              icon: ShieldCheck,
+              title: "ByteTrack Temporal Voting",
+              desc: "สำหรับวิดีโอและ WebSocket ระบบโหวตผลลัพธ์แบบถ่วงน้ำหนักข้ามเฟรม ลดอาการอ่านเพี้ยนจากภาพเบลอขณะรถวิ่ง",
+            },
+          ].map((item) => (
+            <Card key={item.step} className="relative overflow-hidden bg-card/60">
+              <CardHeader className="pb-3">
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-xs font-semibold text-muted-foreground">
+                    STAGE {item.step}
+                  </span>
+                  <div className="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background">
+                    <item.icon className="h-4 w-4 text-foreground" />
+                  </div>
+                </div>
+                <CardTitle className="pt-2 text-base">{item.title}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="text-sm leading-relaxed text-muted-foreground">{item.desc}</p>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      </section>
+
+      <Separator />
+
+      {/* LIVE PLAYGROUND */}
+      <section id="playground" className="mx-auto max-w-7xl px-4 py-20 sm:px-6">
         <div className="mb-8 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
           <div>
-            <p className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
-              Interactive Demo
+            <p className="font-mono text-xs uppercase tracking-wider text-muted-foreground">
+              Interactive Playground
             </p>
             <h2 className="mt-1 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-              Live Playground
+              ทดสอบความแม่นยำด้วยภาพจริงของคุณ
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              อัปโหลดภาพรถหรือป้ายทะเบียนเพื่อทดสอบความแม่นยำและดูผลลัพธ์ JSON จริง
+              ลากวางหรือเลือกรูปรถที่มีป้ายทะเบียนไทย (รองรับหลายคันในรูปเดียว)
             </p>
           </div>
           <Badge variant="outline" className="w-fit font-mono text-xs text-muted-foreground">
@@ -227,14 +378,41 @@ export default function HomePage() {
         </div>
 
         <div className="grid gap-6 lg:grid-cols-12">
-          {/* Left: Upload & Preview */}
+          {/* Left: Dropzone */}
           <Card className="lg:col-span-6 flex flex-col">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-sm font-medium">Input Image</CardTitle>
-              <CardDescription className="text-xs">รองรับไฟล์ JPG, PNG, WEBP</CardDescription>
+            <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
+              <div>
+                <CardTitle className="text-sm font-medium">Input Image</CardTitle>
+                <CardDescription className="text-xs">รองรับ JPG, PNG, WEBP</CardDescription>
+              </div>
+              {file && (
+                <Button variant="ghost" size="xs" onClick={() => onFileChange(null)}>
+                  ล้างรูป
+                </Button>
+              )}
             </CardHeader>
             <CardContent className="flex-1 flex flex-col gap-4">
-              <label className="flex flex-1 min-h-[260px] cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-border bg-background/60 p-6 text-center hover:border-foreground/40 transition-colors">
+              <label
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragActive(true);
+                }}
+                onDragLeave={() => setDragActive(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragActive(false);
+                  const dropped = e.dataTransfer.files?.[0];
+                  if (dropped && dropped.type.startsWith("image/")) {
+                    onFileChange(dropped);
+                  }
+                }}
+                className={cn(
+                  "flex flex-1 min-h-[290px] cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed p-6 text-center transition-colors",
+                  dragActive
+                    ? "border-foreground bg-secondary/40"
+                    : "border-border bg-background/60 hover:border-foreground/40"
+                )}
+              >
                 {previewUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
@@ -247,16 +425,18 @@ export default function HomePage() {
                     className="max-h-72 rounded-md object-contain"
                   />
                 ) : (
-                  <div className="space-y-2">
-                    <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card">
+                  <div className="space-y-2.5">
+                    <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-border bg-card">
                       <Upload className="h-4 w-4 text-muted-foreground" />
                     </div>
-                    <p className="text-sm font-medium text-foreground">
-                      คลิกเพื่อเลือกรูปรถหรือป้ายทะเบียน
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      ระบบจะวาดกรอบและแสดงชื่อจังหวัดภาษาไทยให้อัตโนมัติ
-                    </p>
+                    <div>
+                      <p className="text-sm font-medium text-foreground">
+                        ลากไฟล์มาวาง หรือคลิกเพื่อเลือกรูปภาพ
+                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        ระบบจะตรวจจับป้าย วาดกรอบ และแสดงจังหวัดภาษาไทยให้ทันที
+                      </p>
+                    </div>
                   </div>
                 )}
                 <input
@@ -267,28 +447,21 @@ export default function HomePage() {
                 />
               </label>
 
-              <div className="flex items-center gap-2">
-                <Button
-                  onClick={runDemo}
-                  disabled={!file || loading}
-                  className="flex-1 h-9 font-medium"
-                >
-                  {loading ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" /> กำลังวิเคราะห์...
-                    </>
-                  ) : (
-                    <>
-                      <ImageIcon className="h-4 w-4" /> อ่านป้ายทะเบียน
-                    </>
-                  )}
-                </Button>
-                {file && (
-                  <Button variant="outline" className="h-9" onClick={() => onFileChange(null)}>
-                    ล้างรูป
-                  </Button>
+              <Button
+                onClick={runDemo}
+                disabled={!file || loading}
+                className="w-full h-10 font-semibold"
+              >
+                {loading ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" /> กำลังประมวลผลด้วย YOLO...
+                  </>
+                ) : (
+                  <>
+                    <ImageIcon className="h-4 w-4" /> อ่านป้ายทะเบียน
+                  </>
                 )}
-              </div>
+              </Button>
 
               {error && (
                 <Alert variant="destructive">
@@ -298,11 +471,11 @@ export default function HomePage() {
             </CardContent>
           </Card>
 
-          {/* Right: Structured Output + JSON Tabs */}
+          {/* Right: Structured Output + JSON */}
           <Card className="lg:col-span-6 flex flex-col">
             <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
               <div>
-                <CardTitle className="text-sm font-medium">Response</CardTitle>
+                <CardTitle className="text-sm font-medium">Detection Output</CardTitle>
                 <CardDescription className="text-xs">
                   ผลลัพธ์จากโมเดล 2-Stage Thai YOLO
                 </CardDescription>
@@ -323,8 +496,8 @@ export default function HomePage() {
                 <Tabs defaultValue="visual" className="flex-1 flex flex-col">
                   <div className="flex items-center justify-between gap-2">
                     <TabsList>
-                      <TabsTrigger value="visual">ผลลัพธ์ ({result.count})</TabsTrigger>
-                      <TabsTrigger value="json">JSON</TabsTrigger>
+                      <TabsTrigger value="visual">ป้ายที่พบ ({result.count})</TabsTrigger>
+                      <TabsTrigger value="json">Raw JSON</TabsTrigger>
                     </TabsList>
                     <Button
                       variant="ghost"
@@ -344,30 +517,45 @@ export default function HomePage() {
                     </Button>
                   </div>
 
-                  <TabsContent value="visual" className="mt-4 space-y-2.5 flex-1">
+                  <TabsContent value="visual" className="mt-4 space-y-3 flex-1">
                     {result.detections.length === 0 ? (
-                      <div className="rounded-lg border border-border bg-background p-6 text-center text-sm text-muted-foreground">
+                      <div className="rounded-lg border border-border bg-background p-8 text-center text-sm text-muted-foreground">
                         ไม่พบป้ายทะเบียนในภาพนี้
                       </div>
                     ) : (
                       result.detections.map((d, idx) => (
                         <div
                           key={idx}
-                          className="rounded-lg border border-border bg-background p-4"
+                          className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-background p-4"
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-2xl font-bold tracking-tight text-foreground">
+                          <div className="flex flex-col items-center justify-center rounded-md border-2 border-zinc-300 bg-white px-4 py-1.5 text-zinc-950 min-w-[140px]">
+                            <span className="text-base font-bold tracking-wider">
                               {d.plate_text || "-"}
                             </span>
-                            <Badge variant="secondary" className="text-xs font-medium">
+                            <span className="text-[11px] font-semibold text-zinc-700">
                               {d.province_th || "ไม่พบจังหวัด"}
-                            </Badge>
+                            </span>
                           </div>
-                          <Separator className="my-2.5" />
-                          <div className="flex flex-wrap gap-4 font-mono text-xs text-muted-foreground">
-                            <span>CODE: {d.province_code || "-"}</span>
-                            <span>CHAR: {(d.char_conf * 100).toFixed(1)}%</span>
-                            <span>PROV: {(d.province_conf * 100).toFixed(1)}%</span>
+
+                          <div className="flex-1 min-w-[180px] space-y-1.5 text-xs">
+                            <div className="flex items-center justify-between">
+                              <span className="text-muted-foreground">Province Code</span>
+                              <Badge variant="secondary" className="font-mono text-[11px]">
+                                {d.province_code || "-"}
+                              </Badge>
+                            </div>
+                            <div className="flex items-center justify-between font-mono">
+                              <span className="text-muted-foreground">Char Confidence</span>
+                              <span className="text-foreground">
+                                {(d.char_conf * 100).toFixed(1)}%
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between font-mono">
+                              <span className="text-muted-foreground">Province Confidence</span>
+                              <span className="text-emerald-400">
+                                {(d.province_conf * 100).toFixed(1)}%
+                              </span>
+                            </div>
                           </div>
                         </div>
                       ))
@@ -381,10 +569,11 @@ export default function HomePage() {
                   </TabsContent>
                 </Tabs>
               ) : (
-                <div className="flex flex-1 min-h-[260px] flex-col items-center justify-center rounded-lg border border-border bg-background/40 p-8 text-center">
-                  <Code2 className="h-7 w-7 text-muted-foreground/60 mb-2" />
-                  <p className="text-sm text-muted-foreground">
-                    อัปโหลดรูปด้านซ้ายแล้วกด &quot;อ่านป้ายทะเบียน&quot;
+                <div className="flex flex-1 min-h-[290px] flex-col items-center justify-center rounded-lg border border-border bg-background/40 p-8 text-center">
+                  <Code2 className="h-7 w-7 text-muted-foreground/50 mb-2.5" />
+                  <p className="text-sm font-medium text-foreground">พร้อมรับภาพทดสอบ</p>
+                  <p className="mt-1 text-xs text-muted-foreground max-w-xs">
+                    อัปโหลดภาพรถด้านซ้ายแล้วกด &quot;อ่านป้ายทะเบียน&quot; เพื่อดูผลลัพธ์แบบเรียลไทม์
                   </p>
                 </div>
               )}
@@ -395,46 +584,57 @@ export default function HomePage() {
 
       <Separator />
 
-      {/* Pricing */}
-      <section id="pricing" className="mx-auto max-w-6xl px-4 py-20 sm:px-6">
-        <div className="max-w-xl">
-          <p className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
+      {/* PRICING */}
+      <section id="pricing" className="mx-auto max-w-7xl px-4 py-20 sm:px-6">
+        <div className="mx-auto max-w-2xl text-center">
+          <p className="font-mono text-xs uppercase tracking-wider text-muted-foreground">
             Pricing
           </p>
-          <h2 className="mt-1 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-            แพ็กเกจราคาแบบโปร่งใส
+          <h2 className="mt-2 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+            แพ็กเกจราคาที่ชัดเจน คุ้มค่าตั้งแต่เริ่มใช้งาน
           </h2>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            เริ่มต้นใช้งานฟรีได้ทันที อัปเกรดง่ายด้วย Thai QR PromptPay ไม่มีผูกบัตรอัตโนมัติ
+          <p className="mt-2 text-sm text-muted-foreground">
+            ไม่มีค่าแรกเข้า ไม่ต้องผูกบัตรเครดิต ชำระเงินด้วย Thai QR PromptPay และเริ่มใช้ API ได้ทันที
           </p>
         </div>
 
-        <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
           {packages.map((pkg) => {
             const isPopular = pkg.slug === "pro";
+            const perReq =
+              pkg.price_thb > 0 && pkg.quota_limit > 0
+                ? (pkg.price_thb / pkg.quota_limit).toFixed(2)
+                : null;
             return (
               <Card
                 key={pkg.slug}
                 className={cn(
-                  "flex flex-col",
-                  isPopular && "border-foreground/40 ring-1 ring-foreground/20"
+                  "flex flex-col transition-colors",
+                  isPopular
+                    ? "border-foreground/50 bg-card shadow-xl shadow-black/30 ring-1 ring-foreground/20"
+                    : "bg-card/50 hover:border-foreground/30"
                 )}
               >
                 <CardHeader>
                   <div className="flex items-center justify-between">
                     <CardTitle className="text-base">{pkg.name}</CardTitle>
-                    {isPopular && <Badge>Popular</Badge>}
+                    {isPopular && <Badge>แนะนำ</Badge>}
                   </div>
-                  <CardDescription className="text-xs min-h-[32px]">
+                  <CardDescription className="text-xs min-h-[34px] pt-1">
                     {pkg.description}
                   </CardDescription>
-                  <div className="pt-3 flex items-baseline gap-1">
-                    <span className="text-3xl font-bold tracking-tight text-foreground">
-                      {pkg.price_thb === 0 ? "฿0" : `฿${pkg.price_thb.toLocaleString()}`}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      {pkg.price_thb === 0 ? "/ ตลอดชีพ" : "/ 30 วัน"}
-                    </span>
+                  <div className="pt-4">
+                    <div className="flex items-baseline gap-1">
+                      <span className="text-3xl font-bold tracking-tight text-foreground">
+                        {pkg.price_thb === 0 ? "฿0" : `฿${pkg.price_thb.toLocaleString()}`}
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        {pkg.price_thb === 0 ? "/ ตลอดชีพ" : "/ 30 วัน"}
+                      </span>
+                    </div>
+                    <p className="mt-1 font-mono text-[11px] text-muted-foreground">
+                      {perReq ? `เฉลี่ย ~฿${perReq} / request` : "ทดลองใช้งานฟรีทุกเดือน"}
+                    </p>
                   </div>
                 </CardHeader>
 
@@ -443,7 +643,7 @@ export default function HomePage() {
                   <ul className="space-y-2.5 text-xs text-muted-foreground">
                     {pkg.features.map((feat) => (
                       <li key={feat} className="flex items-start gap-2">
-                        <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
                         <span>{feat}</span>
                       </li>
                     ))}
@@ -460,7 +660,7 @@ export default function HomePage() {
                       "w-full h-9 font-medium"
                     )}
                   >
-                    {pkg.price_thb === 0 ? "เริ่มต้นฟรี" : `เลือก ${pkg.name}`}
+                    {pkg.price_thb === 0 ? "เริ่มต้นฟรี" : `เลือกแพ็กเกจ ${pkg.name}`}
                   </Link>
                 </CardFooter>
               </Card>
@@ -471,34 +671,67 @@ export default function HomePage() {
 
       <Separator />
 
-      {/* Docs / Quick Start */}
-      <section id="docs" className="mx-auto max-w-6xl px-4 py-20 sm:px-6">
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <Terminal className="h-4 w-4 text-muted-foreground" />
-              <CardTitle className="text-base">Quick Start Integration</CardTitle>
+      {/* DEVELOPER INTEGRATION */}
+      <section id="docs" className="mx-auto max-w-7xl px-4 py-20 sm:px-6">
+        <div className="grid gap-8 lg:grid-cols-12 items-start">
+          <div className="lg:col-span-4 space-y-3">
+            <p className="font-mono text-xs uppercase tracking-wider text-muted-foreground">
+              Developer Experience
+            </p>
+            <h2 className="text-2xl font-bold tracking-tight text-foreground">
+              เชื่อมต่อได้ใน 5 บรรทัด
+            </h2>
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              รองรับทุกภาษาโปรแกรมมิ่ง ส่งภาพผ่านมาตรฐาน HTTP multipart/form-data
+              พร้อม Header <code className="text-foreground">X-API-Key</code> และรับผลลัพธ์ JSON ทันที
+            </p>
+            <div className="pt-2 flex flex-wrap gap-2">
+              <a
+                href={`${API_BASE_URL}/docs`}
+                target="_blank"
+                rel="noreferrer"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+              >
+                <Terminal className="h-3.5 w-3.5" />
+                เปิด Swagger API Docs
+              </a>
             </div>
-            <CardDescription className="text-xs">
-              ส่งไฟล์ภาพผ่าน multipart/form-data พร้อม Header X-API-Key จากหน้า Dashboard
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Tabs defaultValue="curl">
-              <TabsList>
-                <TabsTrigger value="curl">cURL</TabsTrigger>
-                <TabsTrigger value="python">Python</TabsTrigger>
-                <TabsTrigger value="js">JavaScript</TabsTrigger>
-              </TabsList>
-              <TabsContent value="curl" className="mt-3">
-                <pre className="overflow-x-auto rounded-lg border border-border bg-background p-4 font-mono text-xs text-foreground">
-{`curl -X POST "${API_BASE_URL}/detect/image" \\
-  -H "X-API-Key: lpr_live_YOUR_API_KEY" \\
-  -F "file=@car.jpg"`}
-                </pre>
-              </TabsContent>
-              <TabsContent value="python" className="mt-3">
-                <pre className="overflow-x-auto rounded-lg border border-border bg-background p-4 font-mono text-xs text-foreground">
+          </div>
+
+          <Card className="lg:col-span-8">
+            <CardContent className="pt-6">
+              <Tabs defaultValue="curl">
+                <div className="flex items-center justify-between gap-2">
+                  <TabsList>
+                    <TabsTrigger value="curl">cURL</TabsTrigger>
+                    <TabsTrigger value="python">Python</TabsTrigger>
+                    <TabsTrigger value="js">JavaScript</TabsTrigger>
+                  </TabsList>
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => {
+                      navigator.clipboard.writeText(curlSnippet);
+                      setCopiedSnippet(true);
+                      setTimeout(() => setCopiedSnippet(false), 1500);
+                    }}
+                  >
+                    {copiedSnippet ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    {copiedSnippet ? "Copied" : "Copy"}
+                  </Button>
+                </div>
+
+                <TabsContent value="curl" className="mt-3">
+                  <pre className="overflow-x-auto rounded-lg border border-border bg-background p-4 font-mono text-xs leading-relaxed text-foreground">
+                    {curlSnippet}
+                  </pre>
+                </TabsContent>
+                <TabsContent value="python" className="mt-3">
+                  <pre className="overflow-x-auto rounded-lg border border-border bg-background p-4 font-mono text-xs leading-relaxed text-foreground">
 {`import requests
 
 res = requests.post(
@@ -507,10 +740,10 @@ res = requests.post(
     files={"file": open("car.jpg", "rb")},
 )
 print(res.json())`}
-                </pre>
-              </TabsContent>
-              <TabsContent value="js" className="mt-3">
-                <pre className="overflow-x-auto rounded-lg border border-border bg-background p-4 font-mono text-xs text-foreground">
+                  </pre>
+                </TabsContent>
+                <TabsContent value="js" className="mt-3">
+                  <pre className="overflow-x-auto rounded-lg border border-border bg-background p-4 font-mono text-xs leading-relaxed text-foreground">
 {`const form = new FormData();
 form.append("file", fileInput.files[0]);
 
@@ -520,26 +753,61 @@ const res = await fetch("${API_BASE_URL}/detect/image", {
   body: form,
 });
 console.log(await res.json());`}
-                </pre>
-              </TabsContent>
-            </Tabs>
-          </CardContent>
-        </Card>
+                  </pre>
+                </TabsContent>
+              </Tabs>
+            </CardContent>
+          </Card>
+        </div>
       </section>
 
-      {/* Footer */}
-      <footer className="border-t border-border py-8">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 text-xs text-muted-foreground sm:flex-row sm:px-6">
-          <p>© 2026 ThaiPlate API · 2-Stage YOLO Thai ALPR</p>
-          <div className="flex items-center gap-4">
+      {/* CTA BANNER */}
+      <section className="border-t border-border bg-card/40">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-6 px-4 py-14 text-center sm:flex-row sm:px-6 sm:text-left">
+          <div>
+            <h3 className="text-xl font-bold tracking-tight text-foreground">
+              พร้อมนำระบบอ่านป้ายทะเบียนไทยไปใช้ในโปรเจกต์ของคุณหรือยัง?
+            </h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              สมัครวันนี้รับฟรีทันที 100 requests/เดือน สร้าง API Key ได้ภายใน 30 วินาที
+            </p>
+          </div>
+          <Link
+            href="/login"
+            className={cn(buttonVariants({ size: "lg" }), "h-10 px-6 font-semibold shrink-0")}
+          >
+            สร้างบัญชีฟรีเลย
+            <ArrowRight className="h-4 w-4" />
+          </Link>
+        </div>
+      </section>
+
+      {/* FOOTER */}
+      <footer className="border-t border-border py-10">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-4 text-xs text-muted-foreground sm:flex-row sm:px-6">
+          <div className="flex items-center gap-3">
+            <span className="font-semibold text-foreground">ThaiPlate API</span>
+            <span>·</span>
+            <span>© 2026 All rights reserved.</span>
+          </div>
+          <div className="flex items-center gap-5">
+            <span className="inline-flex items-center gap-1.5 text-emerald-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              All Systems Operational
+            </span>
             <Link href="/dashboard" className="hover:text-foreground transition-colors">
               Dashboard
             </Link>
             <a href="#pricing" className="hover:text-foreground transition-colors">
               Pricing
             </a>
-            <a href={`${API_BASE_URL}/docs`} target="_blank" rel="noreferrer" className="hover:text-foreground transition-colors">
-              Swagger Docs
+            <a
+              href={`${API_BASE_URL}/docs`}
+              target="_blank"
+              rel="noreferrer"
+              className="hover:text-foreground transition-colors"
+            >
+              API Docs
             </a>
           </div>
         </div>

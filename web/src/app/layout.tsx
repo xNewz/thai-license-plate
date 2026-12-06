@@ -1,21 +1,25 @@
 import type { Metadata } from "next";
-import { IBM_Plex_Sans_Thai, JetBrains_Mono, Geist } from "next/font/google";
+import { Geist, IBM_Plex_Sans_Thai, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { Navbar } from "@/components/Navbar";
 import { cn } from "@/lib/utils";
 
-const geist = Geist({subsets:['latin'],variable:'--font-sans'});
+const geist = Geist({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-geist",
+});
 
 const ibmThai = IBM_Plex_Sans_Thai({
   subsets: ["thai", "latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-sans",
+  weight: ["300", "400", "500", "600", "700"],
+  variable: "--font-thai",
 });
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
   weight: ["400", "500", "600"],
-  variable: "--font-mono",
+  variable: "--font-jetbrains",
 });
 
 export const metadata: Metadata = {
@@ -30,7 +34,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="th" className={cn("dark", ibmThai.variable, jetbrainsMono.variable, "font-sans", geist.variable)}>
+    <html
+      lang="th"
+      className={cn("dark", geist.variable, ibmThai.variable, jetbrainsMono.variable)}
+    >
       <body className="min-h-screen bg-background font-sans text-foreground antialiased">
         <Navbar />
         <main>{children}</main>

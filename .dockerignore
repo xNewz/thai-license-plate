@@ -5,7 +5,8 @@ web/
 training/
 test_output/
 logs/
-models/
+models/*
+!models/plate_reader_v2.pt
 __pycache__/
 *.pyc
 .env

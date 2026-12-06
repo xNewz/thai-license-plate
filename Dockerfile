@@ -41,13 +41,13 @@ RUN pip install --no-cache-dir --prefer-binary ultralytics && \
 
 COPY --chown=user download_models.py export_onnx.py api.py ./
 COPY --chown=user thai_alpr ./thai_alpr
+COPY --chown=user models/plate_reader_v2.pt ./models/plate_reader_v2.pt
 
-# 4. Download fast CPU models, export to ONNX, and clean cache
+# 4. Download fast Stage-1 CPU detectors, export all models (incl. plate_reader_v2) to ONNX, and clean cache
 RUN python -c "import os, shutil; from huggingface_hub import hf_hub_download; os.makedirs('models', exist_ok=True); \
     [shutil.copy2(hf_hub_download(repo_id=r, repo_type=t, filename=f), d) for r,t,f,d in [ \
       ('Rattatammanoon/hurricane-od-thai-plate-detector','model','HurricaneOD_beta.pt','models/hurricane_plate_detector.pt'), \
-      ('Sompote/License_plate_V_2','space','detect_plate.pt','models/sompote_plate_detector.pt'), \
-      ('tanawichsingpae/thai-license-plate-ocr','model','best.pt','models/plate_reader.pt') \
+      ('Sompote/License_plate_V_2','space','detect_plate.pt','models/sompote_plate_detector.pt') \
     ]]" && \
     python export_onnx.py && \
     rm -rf $HOME/.cache/huggingface $HOME/.cache/pip

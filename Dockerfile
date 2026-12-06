@@ -20,25 +20,26 @@ ENV HOME=/home/user \
 
 WORKDIR $HOME/app
 
-COPY --chown=user requirements.txt .
-
-# 1. Force CPU-only PyTorch (use --index-url so PyPI never pulls huge CUDA wheels)
+# 1. CPU-only PyTorch (tiny ~180MB wheel, no CUDA bloat)
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu \
         torch torchvision
 
-# 2. Install remaining deps using prebuilt wheels + headless OpenCV (skip lapx compile; scipy handles ByteTrack)
-RUN grep -v '^lapx' requirements.txt | \
-    sed 's/^opencv-python.*/opencv-python-headless>=4.10.0/' > requirements.docker.txt && \
-    pip install --no-cache-dir --prefer-binary -r requirements.docker.txt && \
+# 2. Web API + ONNX Runtime (pure binary wheels, no gcc needed)
+RUN pip install --no-cache-dir --only-binary=:all: \
+        numpy pillow pyyaml requests \
+        fastapi uvicorn websockets python-multipart python-dotenv \
+        huggingface_hub onnx onnxruntime opencv-python-headless
+
+# 3. Ultralytics (reuse already-installed CPU torch & headless opencv)
+RUN pip install --no-cache-dir --prefer-binary ultralytics && \
     pip uninstall -y opencv-python || true && \
-    pip install --no-cache-dir --force-reinstall --no-deps opencv-python-headless && \
-    rm -f requirements.docker.txt
+    pip install --no-cache-dir --force-reinstall --no-deps opencv-python-headless
 
 COPY --chown=user download_models.py export_onnx.py api.py ./
 COPY --chown=user thai_alpr ./thai_alpr
 
-# 3. Download fast CPU models, export to ONNX, and remove cache
+# 4. Download fast CPU models, export to ONNX, and clean cache
 RUN python -c "import os, shutil; from huggingface_hub import hf_hub_download; os.makedirs('models', exist_ok=True); \
     [shutil.copy2(hf_hub_download(repo_id=r, repo_type=t, filename=f), d) for r,t,f,d in [ \
       ('Rattatammanoon/hurricane-od-thai-plate-detector','model','HurricaneOD_beta.pt','models/hurricane_plate_detector.pt'), \

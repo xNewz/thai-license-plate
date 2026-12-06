@@ -8,6 +8,7 @@ lapx>=0.5.0
 fastapi>=0.115.0
 uvicorn[standard]>=0.30.0
 python-multipart>=0.0.9
+python-dotenv>=1.0.0
 onnx>=1.16.0
 onnxruntime>=1.19.0
 

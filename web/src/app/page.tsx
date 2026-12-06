@@ -154,7 +154,7 @@ export default function HomePage() {
             <div className="lg:col-span-7 space-y-6">
               <div className="inline-flex items-center gap-2 rounded-full border border-border bg-card/80 px-3.5 py-1 text-xs text-muted-foreground backdrop-blur">
                 <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                <span>Thai ALPR Engine v2 · 2-Stage Specialized YOLO</span>
+                <span>ThaiPlate AI Engine v2 · อ่านป้ายทะเบียนไทย + จังหวัด</span>
               </div>
 
               <h1 className="text-4xl font-bold tracking-tight text-foreground sm:text-5xl lg:text-[54px] lg:leading-[1.12]">
@@ -307,11 +307,11 @@ export default function HomePage() {
             Architecture
           </p>
           <h2 className="mt-2 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-            ทำไมต้อง 2-Stage YOLO แทน OCR ทั่วไป
+            ทำไมระบบของเราถึงแม่นยำกว่า OCR ทั่วไป
           </h2>
           <p className="mt-2 text-sm text-muted-foreground leading-relaxed">
             OCR ทั่วไปมักอ่านพยัญชนะไทยที่คล้ายกันผิดพลาด (เช่น ข/ช, ด/ต, พ/ผ) และอ่านชื่อจังหวัดขนาดเล็กด้านล่างไม่ติด
-            เราจึงออกแบบ Pipeline เฉพาะสำหรับป้ายทะเบียนไทย 3 ขั้นตอน
+            เราจึงพัฒนาเอนจิน AI เฉพาะทางสำหรับป้ายทะเบียนไทย 3 ขั้นตอน
           </p>
         </div>
 
@@ -321,19 +321,19 @@ export default function HomePage() {
               step: "01",
               icon: Cpu,
               title: "Thai Plate Localization",
-              desc: "โมเดล YOLO Stage 1 ค้นหาตำแหน่งป้ายทะเบียนไทยอย่างแม่นยำ แม้รถเอียง ภาพมืด หรือมีหลายคันในเฟรมเดียว",
+              desc: "ตรวจจับตำแหน่งป้ายทะเบียนไทยอย่างแม่นยำ แม้รถเอียง ภาพมืด หรือมีหลายคันในเฟรมเดียว",
             },
             {
               step: "02",
               icon: Layers,
               title: "124-Class Char & Province",
-              desc: "โมเดล Stage 2 จำแนกตัวเลข 0–9, พยัญชนะ ก–ฮ และจังหวัด 76 รหัสเป็น Object Class โดยตรง พร้อมจัดเรียงแถวอัตโนมัติ",
+              desc: "จำแนกตัวเลข 0–9, พยัญชนะ ก–ฮ และจังหวัด 76 รหัสโดยตรง พร้อมจัดเรียงแถวอัตโนมัติ",
             },
             {
               step: "03",
               icon: ShieldCheck,
-              title: "ByteTrack Temporal Voting",
-              desc: "สำหรับวิดีโอและ WebSocket ระบบโหวตผลลัพธ์แบบถ่วงน้ำหนักข้ามเฟรม ลดอาการอ่านเพี้ยนจากภาพเบลอขณะรถวิ่ง",
+              title: "Multi-Frame Temporal Voting",
+              desc: "สำหรับวิดีโอและ Real-Time Stream ระบบประมวลผลและโหวตผลลัพธ์ข้ามเฟรม ลดอาการอ่านเพี้ยนจากภาพเบลอ",
             },
           ].map((item) => (
             <Card key={item.step} className="relative overflow-hidden bg-card/60">
@@ -454,7 +454,7 @@ export default function HomePage() {
               >
                 {loading ? (
                   <>
-                    <Loader2 className="h-4 w-4 animate-spin" /> กำลังประมวลผลด้วย YOLO...
+                    <Loader2 className="h-4 w-4 animate-spin" /> กำลังวิเคราะห์ป้ายทะเบียน...
                   </>
                 ) : (
                   <>
@@ -477,7 +477,7 @@ export default function HomePage() {
               <div>
                 <CardTitle className="text-sm font-medium">Detection Output</CardTitle>
                 <CardDescription className="text-xs">
-                  ผลลัพธ์จากโมเดล 2-Stage Thai YOLO
+                  ผลลัพธ์การตรวจจับป้ายทะเบียนและจังหวัด
                 </CardDescription>
               </div>
               {result && (

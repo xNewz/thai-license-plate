@@ -723,9 +723,9 @@ console.log(await res.json());`}
 
             <Alert>
               <ShieldCheck className="h-4 w-4" />
-              <AlertTitle className="text-xs">Zero-Plaintext Key Storage</AlertTitle>
+              <AlertTitle className="text-xs">ความปลอดภัยของ API Key</AlertTitle>
               <AlertDescription className="text-xs text-muted-foreground">
-                ระบบเก็บเฉพาะค่า SHA-256 Hash ของคีย์ไว้ใน Supabase หากสงสัยว่าคีย์รั่วไหล
+                ระบบเข้ารหัสคีย์ก่อนจัดเก็บโดยไม่บันทึกข้อความธรรมดา หากสงสัยว่าคีย์รั่วไหล
                 สามารถกด Revoke ในหน้า Dashboard ได้ทันทีโดยไม่กระทบคีย์อื่น
               </AlertDescription>
             </Alert>

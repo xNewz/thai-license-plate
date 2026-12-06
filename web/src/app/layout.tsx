@@ -23,9 +23,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "ThaiPlate API — ระบบอ่านป้ายทะเบียนไทย + จังหวัด (2-Stage YOLO)",
+  title: "ThaiPlate API — ระบบอ่านป้ายทะเบียนไทย + จังหวัดแบบ Real-Time",
   description:
-    "API ตรวจจับป้ายทะเบียนรถยนต์ไทยพร้อมอ่านหมวดอักษร ตัวเลข และจังหวัดด้วยโมเดล YOLO เฉพาะทาง ไม่ใช้ OCR ทั่วไป",
+    "API ตรวจจับป้ายทะเบียนรถยนต์ไทยพร้อมอ่านหมวดอักษร ตัวเลข และจังหวัดด้วยระบบ AI เฉพาะทาง ไม่ใช้ OCR ทั่วไป",
 };
 
 export default function RootLayout({

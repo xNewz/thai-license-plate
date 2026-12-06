@@ -1,5 +1,6 @@
 services:
   api:
+    image: ghcr.io/xnewz/thaiplate-api:latest
     build: .
     container_name: thaiplate-api
     restart: unless-stopped

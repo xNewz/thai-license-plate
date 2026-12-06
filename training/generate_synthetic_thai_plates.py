@@ -57,6 +57,25 @@ NAME_TO_ID: Dict[str, int] = {name: i for i, name in enumerate(CLASS_NAMES)}
 ACTIVE_CONSONANT_CODES = [c for c in CLASS_NAMES if c in CONSONANT_MAP]
 ACTIVE_PROVINCE_CODES = [c for c in CLASS_NAMES if c in PROVINCE_MAP]
 
+# Frequently confused Thai license plate consonants — oversample so model separates them sharply
+HARD_CONSONANT_CODES = [
+    c for c in ["A02", "A10", "A04", "A06", "A12", "A13", "A18", "A20", "A21", "A22", "A28", "A30", "A32", "A38", "A40"]
+    if c in ACTIVE_CONSONANT_CODES
+]
+HARD_DIGITS = ["0", "6", "7", "8", "9"]
+
+
+def _pick_consonant() -> str:
+    if HARD_CONSONANT_CODES and random.random() < 0.45:
+        return random.choice(HARD_CONSONANT_CODES)
+    return random.choice(ACTIVE_CONSONANT_CODES)
+
+
+def _pick_digit() -> str:
+    if random.random() < 0.45:
+        return random.choice(HARD_DIGITS)
+    return str(random.randint(0, 9))
+
 FONT_CANDIDATES = [
     "/System/Library/Fonts/Thonburi.ttc",
     "/System/Library/Fonts/SukhumvitSet.ttc",
@@ -125,9 +144,11 @@ def _render_plate(
         border_col = random.choice([(20, 20, 20), (35, 60, 140), (45, 45, 45)])
     elif plate_type == "red":
         pw, ph = 460, 205
-        bg = (random.randint(175, 215), random.randint(22, 42), random.randint(22, 42))
-        fg = (random.randint(10, 35),) * 3
-        border_col = (25, 25, 25)
+        # Cover both bright red and dark shadowed red dealer plates
+        r_val = random.randint(105, 215)
+        bg = (r_val, random.randint(14, 42), random.randint(14, 42))
+        fg = (random.randint(8, 35),) * 3
+        border_col = (20, 20, 20)
     elif plate_type == "taxi":
         pw, ph = 460, 205
         bg = (random.randint(225, 250), random.randint(175, 205), random.randint(15, 45))
@@ -178,25 +199,32 @@ def _render_plate(
             d = str(random.randint(1, 9))
             prefix_tokens.append((d, NAME_TO_ID[d]))
         for _ in range(2):
-            c_code = random.choice(ACTIVE_CONSONANT_CODES)
+            c_code = _pick_consonant()
             prefix_tokens.append((CONSONANT_MAP[c_code], NAME_TO_ID[c_code]))
 
         # Row 3: 1-4 digits
         num_len = random.choices([2, 3, 4], weights=[0.1, 0.35, 0.55])[0]
-        num_tokens = [(str(d), NAME_TO_ID[str(d)]) for d in (random.randint(0, 9) for _ in range(num_len))]
+        num_tokens = [(d, NAME_TO_ID[d]) for d in (_pick_digit() for _ in range(num_len))]
 
         f_top = ImageFont.truetype(font_path, random.randint(60, 72))
         f_prov = ImageFont.truetype(font_path, random.randint(30, 38) if len(prov_th) <= 10 else random.randint(24, 30))
         f_bot = ImageFont.truetype(font_path, random.randint(66, 78))
 
+        # Simulate faded/chipped province paint on 20% of plates
+        prov_fg = (
+            (random.randint(120, 175),) * 3
+            if (plate_type != "red" and random.random() < 0.20)
+            else fg
+        )
+
         boxes += _draw_glyphs_row(draw, prefix_tokens, py1 + int(ph * 0.21), px1 + pw // 2, f_top, fg, spacing=random.randint(8, 16))
-        boxes += _draw_glyphs_row(draw, [(prov_th, prov_id)], py1 + int(ph * 0.49), px1 + pw // 2, f_prov, fg, spacing=0)
+        boxes += _draw_glyphs_row(draw, [(prov_th, prov_id)], py1 + int(ph * 0.49), px1 + pw // 2, f_prov, prov_fg, spacing=0)
         boxes += _draw_glyphs_row(draw, num_tokens, py1 + int(ph * 0.79), px1 + pw // 2, f_bot, fg, spacing=random.randint(8, 16))
     else:
         # Car / Red / Taxi: 1 top row + province at bottom
         top_tokens: List[Tuple[str, int]] = []
         if plate_type == "red":
-            c_code = random.choice(ACTIVE_CONSONANT_CODES)
+            c_code = _pick_consonant()
             top_tokens.append((CONSONANT_MAP[c_code], NAME_TO_ID[c_code]))
             num_len = random.choice([3, 4])
         else:
@@ -204,19 +232,26 @@ def _render_plate(
                 d = str(random.randint(1, 9))
                 top_tokens.append((d, NAME_TO_ID[d]))
             for _ in range(2):
-                c_code = random.choice(ACTIVE_CONSONANT_CODES)
+                c_code = _pick_consonant()
                 top_tokens.append((CONSONANT_MAP[c_code], NAME_TO_ID[c_code]))
             num_len = random.choices([2, 3, 4], weights=[0.08, 0.32, 0.60])[0]
 
         for _ in range(num_len):
-            d = str(random.randint(0, 9))
+            d = _pick_digit()
             top_tokens.append((d, NAME_TO_ID[d]))
 
         f_top = ImageFont.truetype(font_path, random.randint(62, 74))
         f_prov = ImageFont.truetype(font_path, random.randint(32, 40) if len(prov_th) <= 10 else random.randint(26, 32))
 
+        # Simulate faded/chipped province paint on 22% of car/taxi plates
+        prov_fg = (
+            (random.randint(120, 180),) * 3
+            if (plate_type != "red" and random.random() < 0.22)
+            else fg
+        )
+
         boxes += _draw_glyphs_row(draw, top_tokens, py1 + int(ph * 0.36), px1 + pw // 2, f_top, fg, spacing=random.randint(6, 13))
-        boxes += _draw_glyphs_row(draw, [(prov_th, prov_id)], py1 + int(ph * 0.77), px1 + pw // 2, f_prov, fg, spacing=0)
+        boxes += _draw_glyphs_row(draw, [(prov_th, prov_id)], py1 + int(ph * 0.77), px1 + pw // 2, f_prov, prov_fg, spacing=0)
 
     return cv2.cvtColor(np.array(img), cv2.COLOR_RGB2BGR), boxes
 
@@ -314,7 +349,7 @@ def generate_split(out_dir: Path, split: str, count: int, fonts: List[str]) -> N
     lbl_dir.mkdir(parents=True, exist_ok=True)
 
     plate_types = ["moto", "car", "red", "taxi"]
-    plate_weights = [0.65, 0.20, 0.10, 0.05]
+    plate_weights = [0.55, 0.20, 0.17, 0.08]
 
     for i in range(count):
         ptype = random.choices(plate_types, weights=plate_weights)[0]

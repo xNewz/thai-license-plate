@@ -6,6 +6,7 @@ import shutil
 from huggingface_hub import hf_hub_download
 
 MODELS = [
+    ("PrasannaBAImodel/license-plate-keypoint-detection", "model", "license_plate_keypoint.pt", "models/plate_pose_detector.pt"),
     ("tanawichsingpae/thai-license-plate-detector", "model", "best.pt", "models/plate_detector.pt"),
     ("tanawichsingpae/thai-license-plate-ocr", "model", "best.pt", "models/plate_reader.pt"),
     ("Rattatammanoon/hurricane-od-thai-plate-detector", "model", "HurricaneOD_beta.pt", "models/hurricane_plate_detector.pt"),

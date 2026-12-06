@@ -43,17 +43,61 @@ def select_device(preferred: str = "auto") -> str:
     return "cpu"
 
 
-def _resolve_weights(weights_path: str, device: str) -> Tuple[str, Optional[int]]:
+def _resolve_weights(weights_path: str, device: str) -> Tuple[str, Optional[int], str]:
     """Prefer exported .onnx weights on CPU for 2-4x faster inference via onnxruntime."""
     p = Path(weights_path)
+    task = "pose" if "pose" in p.stem else "detect"
     if device == "cpu" and p.suffix == ".pt":
         onnx_p = p.with_suffix(".onnx")
         if onnx_p.exists():
-            # Match static ONNX export input sizes from export_onnx.py
             if "plate_detector" in p.stem and "hurricane" not in p.stem and "sompote" not in p.stem:
-                return str(onnx_p), 640
-            return str(onnx_p), 480
-    return weights_path, None
+                return str(onnx_p), 640, task
+            return str(onnx_p), 480, task
+    return weights_path, None, task
+
+
+def _order_corners(pts: np.ndarray) -> np.ndarray:
+    """Order 4 arbitrary (x, y) points into [TL, TR, BR, BL]."""
+    pts = np.asarray(pts, dtype=np.float32).reshape(4, 2)
+    s = pts.sum(axis=1)
+    d = np.diff(pts, axis=1).reshape(-1)
+    tl = pts[np.argmin(s)]
+    br = pts[np.argmax(s)]
+    tr = pts[np.argmin(d)]
+    bl = pts[np.argmax(d)]
+    return np.array([tl, tr, br, bl], dtype=np.float32)
+
+
+def _warp_from_corners(frame: np.ndarray, corners: np.ndarray, pad_ratio: float = 0.08) -> Optional[np.ndarray]:
+    """Perspective-correct a tilted license plate using its 4 predicted corner keypoints."""
+    if corners is None or len(corners) < 4:
+        return None
+    pts = _order_corners(corners[:4])
+    tl, tr, br, bl = pts
+    w_top = float(np.linalg.norm(tr - tl))
+    w_bot = float(np.linalg.norm(br - bl))
+    h_left = float(np.linalg.norm(bl - tl))
+    h_right = float(np.linalg.norm(br - tr))
+    w = int(max(w_top, w_bot))
+    h = int(max(h_left, h_right))
+    if w < 24 or h < 14:
+        return None
+
+    # Expand corners slightly outward along the plate plane so edge characters never clip
+    center = pts.mean(axis=0)
+    expanded = center + (pts - center) * (1.0 + pad_ratio * 1.4)
+
+    if w < 280:
+        scale = 280.0 / w
+        w = int(w * scale)
+        h = int(h * scale)
+
+    dst = np.array(
+        [[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]],
+        dtype=np.float32,
+    )
+    M = cv2.getPerspectiveTransform(expanded.astype(np.float32), dst)
+    return cv2.warpPerspective(frame, M, (w, h), borderMode=cv2.BORDER_REPLICATE)
 
 
 class ThaiALPRPipeline:
@@ -85,17 +129,19 @@ class ThaiALPRPipeline:
         self.read_interval = read_interval
         self.locked_interval = locked_interval
 
-        det_resolved, det_onnx_sz = _resolve_weights(detector_weights, self.device)
-        read_resolved, read_onnx_sz = _resolve_weights(reader_weights, self.device)
+        det_resolved, det_onnx_sz, det_task = _resolve_weights(detector_weights, self.device)
+        read_resolved, read_onnx_sz, _ = _resolve_weights(reader_weights, self.device)
         self.plate_imgsz = det_onnx_sz or plate_imgsz
         self.reader_imgsz = read_onnx_sz or reader_imgsz
         self.detector_weights_loaded = det_resolved
         self.reader_weights_loaded = read_resolved
+        self.detector_task = det_task
 
-        self.detector = YOLO(det_resolved, task="detect")
+        self.detector = YOLO(det_resolved, task=det_task)
         self.reader = YOLO(read_resolved, task="detect")
-        # Optional fallback plate detectors (used ONLY when primary finds 0 plates, e.g. angled motorcycles)
+        # Optional fallback plate detectors (used ONLY when primary finds 0 plates, e.g. macro close-ups)
         default_fallbacks = [
+            "models/plate_detector.pt",
             "models/sompote_plate_detector.pt",
             "models/hurricane_plate_detector.pt",
         ]
@@ -103,8 +149,8 @@ class ThaiALPRPipeline:
         self.fallback_detectors: List[Tuple[YOLO, int]] = []
         for fp in fb_paths:
             if fp != detector_weights and Path(fp).exists():
-                fb_resolved, fb_sz = _resolve_weights(fp, self.device)
-                self.fallback_detectors.append((YOLO(fb_resolved, task="detect"), fb_sz or self.plate_imgsz))
+                fb_resolved, fb_sz, fb_task = _resolve_weights(fp, self.device)
+                self.fallback_detectors.append((YOLO(fb_resolved, task=fb_task), fb_sz or self.plate_imgsz))
         self.vote_tracker = PlateVoteTracker(window_size=25)
         self.frame_idx = 0
         self.total_logged = 0
@@ -184,6 +230,16 @@ class ThaiALPRPipeline:
         h, w = crop.shape[:2]
         M = cv2.getRotationMatrix2D((w * 0.5, h * 0.5), angle_deg, 1.0)
         return cv2.warpAffine(crop, M, (w, h), borderMode=cv2.BORDER_REPLICATE)
+
+    @staticmethod
+    def _enhance_faded(crop: np.ndarray) -> np.ndarray:
+        """Boost local contrast (LAB CLAHE + Unsharp Mask) to recover faded/dark province text."""
+        lab = cv2.cvtColor(crop, cv2.COLOR_BGR2LAB)
+        l_ch, a_ch, b_ch = cv2.split(lab)
+        clahe = cv2.createCLAHE(clipLimit=3.5, tileGridSize=(6, 6))
+        merged = cv2.cvtColor(cv2.merge([clahe.apply(l_ch), a_ch, b_ch]), cv2.COLOR_LAB2BGR)
+        blur = cv2.GaussianBlur(merged, (0, 0), 1.5)
+        return cv2.addWeighted(merged, 1.8, blur, -0.8, 0)
 
     def _read_crop_single(self, crop: np.ndarray):
         ch, cw = crop.shape[:2]
@@ -312,6 +368,22 @@ class ThaiALPRPipeline:
                 if cand_score > best_score:
                     best = cand
                     best_score = cand_score
+
+        # Province recovery for faded / dark / weathered plates via LAB CLAHE + sharpening
+        if not best.province_code:
+            from .mappings import decode_province, is_province_class
+
+            enh = self._enhance_faded(crop)
+            enh_syms = self._run_reader_symbols(enh, conf_override=0.20)
+            enh_provs = [s for s in enh_syms if is_province_class(s.class_name)]
+            if enh_provs:
+                top_p = max(enh_provs, key=lambda s: s.conf)
+                p_th, p_en = decode_province(top_p.class_name)
+                best.province_code = top_p.class_name
+                best.province_th = p_th
+                best.province_en = p_en
+                best.province_conf = top_p.conf
+
         return best
 
     def _log_detection(self, det: PlateDetection, crop: np.ndarray) -> None:
@@ -389,8 +461,13 @@ class ThaiALPRPipeline:
             if results.boxes.id is not None
             else [-1] * len(xyxy)
         )
+        kpts_all = (
+            results.keypoints.xy.cpu().numpy()
+            if getattr(results, "keypoints", None) is not None and results.keypoints.xy is not None
+            else [None] * len(xyxy)
+        )
 
-        for box, p_conf, tid in zip(xyxy, confs, ids):
+        for box, p_conf, tid, kpts in zip(xyxy, confs, ids, kpts_all):
             x1, y1, x2, y2 = map(int, box)
             if (x2 - x1) < self.min_plate_width:
                 continue
@@ -405,7 +482,11 @@ class ThaiALPRPipeline:
 
             crop = None
             if need_read:
-                crop = self._crop_plate(frame_bgr, x1, y1, x2, y2)
+                # Enterprise 4-corner perspective warp when Stage-1 YOLO-Pose keypoints are available
+                if kpts is not None and len(kpts) >= 4:
+                    crop = _warp_from_corners(frame_bgr, kpts, pad_ratio=self.crop_pad)
+                if crop is None or crop.size == 0:
+                    crop = self._crop_plate(frame_bgr, x1, y1, x2, y2)
                 if crop.size == 0:
                     continue
                 parsed = self._read_crop(crop)

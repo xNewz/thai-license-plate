@@ -45,10 +45,17 @@ from thai_alpr.renderer import ThaiPlateRenderer
 
 # Environment configuration
 USE_FAST_DETECTOR = os.getenv("ALPR_FAST", "false").lower() in ("1", "true", "yes")
-DETECTOR_WEIGHTS = os.getenv(
-    "ALPR_DETECTOR",
-    "models/hurricane_plate_detector.pt" if USE_FAST_DETECTOR else "models/plate_detector.pt",
+USE_POSE_DETECTOR = os.getenv("ALPR_POSE", "true").lower() in ("1", "true", "yes")
+_default_detector = (
+    "models/hurricane_plate_detector.pt"
+    if USE_FAST_DETECTOR
+    else (
+        "models/plate_pose_detector.pt"
+        if (USE_POSE_DETECTOR and Path("models/plate_pose_detector.pt").exists())
+        else "models/plate_detector.pt"
+    )
 )
+DETECTOR_WEIGHTS = os.getenv("ALPR_DETECTOR", _default_detector)
 READER_WEIGHTS = os.getenv("ALPR_READER", "models/plate_reader.pt")
 DEVICE = os.getenv("ALPR_DEVICE", "auto")
 
@@ -103,7 +110,7 @@ def _new_tracking_pipeline(plate_conf: float = 0.35, reader_conf: float = 0.25) 
     from ultralytics import YOLO
     from thai_alpr.tracker import PlateVoteTracker
 
-    pipe.detector = YOLO(_image_pipeline.detector_weights_loaded, task="detect")
+    pipe.detector = YOLO(_image_pipeline.detector_weights_loaded, task=_image_pipeline.detector_task)
     pipe.reader = _image_pipeline.reader
     pipe.fallback_detectors = _image_pipeline.fallback_detectors
     pipe.vote_tracker = PlateVoteTracker(window_size=25)

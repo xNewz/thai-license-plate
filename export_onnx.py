@@ -9,6 +9,7 @@ from pathlib import Path
 from ultralytics import YOLO
 
 EXPORTS = [
+    ("models/plate_pose_detector.pt", 480),
     ("models/plate_detector.pt", 640),
     ("models/hurricane_plate_detector.pt", 480),
     ("models/sompote_plate_detector.pt", 480),

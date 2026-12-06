@@ -1,0 +1,343 @@
+#!/usr/bin/env python3
+"""FastAPI Real-Time Thai License Plate & Province Recognition API.
+
+Run server:
+    source .venv/bin/activate
+    uvicorn api:app --host 0.0.0.0 --port 8000
+
+Endpoints:
+    GET  /health            - Health check, device, and loaded model info
+    POST /detect/image      - Detect Thai plates & provinces from an uploaded image
+    POST /detect/video      - Track & aggregate plates across an uploaded video
+    WS   /ws/stream         - Real-time WebSocket stream (send JPEG bytes -> JSON)
+    GET  /stream/mjpeg      - Live MJPEG annotated video stream (?source=0 or RTSP/path)
+    GET  /docs              - Interactive Swagger API documentation
+"""
+
+from contextlib import asynccontextmanager
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any, Dict, Generator, List, Optional
+import base64
+import os
+import tempfile
+import threading
+import time
+
+import cv2
+import numpy as np
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+
+from thai_alpr.pipeline import PlateDetection, ThaiALPRPipeline
+from thai_alpr.renderer import ThaiPlateRenderer
+
+# Environment configuration
+USE_FAST_DETECTOR = os.getenv("ALPR_FAST", "false").lower() in ("1", "true", "yes")
+DETECTOR_WEIGHTS = os.getenv(
+    "ALPR_DETECTOR",
+    "models/hurricane_plate_detector.pt" if USE_FAST_DETECTOR else "models/plate_detector.pt",
+)
+READER_WEIGHTS = os.getenv("ALPR_READER", "models/plate_reader.pt")
+DEVICE = os.getenv("ALPR_DEVICE", "auto")
+
+# Shared stateless image pipeline + renderer (protected by lock for thread safety)
+_image_pipeline: Optional[ThaiALPRPipeline] = None
+_renderer: Optional[ThaiPlateRenderer] = None
+_infer_lock = threading.Lock()
+
+
+def _det_to_dict(det: PlateDetection) -> Dict[str, Any]:
+    return {
+        "track_id": det.track_id,
+        "plate_text": det.plate_text,
+        "province_th": det.province_th,
+        "province_en": det.province_en,
+        "province_code": det.province_code,
+        "char_conf": round(det.char_conf, 4),
+        "province_conf": round(det.province_conf, 4),
+        "plate_conf": round(det.plate_conf, 4),
+        "bbox": {
+            "x1": det.bbox[0],
+            "y1": det.bbox[1],
+            "x2": det.bbox[2],
+            "y2": det.bbox[3],
+        },
+    }
+
+
+def _decode_image_bytes(raw: bytes) -> np.ndarray:
+    arr = np.frombuffer(raw, dtype=np.uint8)
+    img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+    if img is None:
+        raise HTTPException(status_code=400, detail="Invalid or corrupted image file.")
+    return img
+
+
+def _new_tracking_pipeline(plate_conf: float = 0.35, reader_conf: float = 0.25) -> ThaiALPRPipeline:
+    """Create an isolated ByteTrack + voting pipeline reusing the already-loaded YOLO models."""
+    assert _image_pipeline is not None
+    pipe = ThaiALPRPipeline.__new__(ThaiALPRPipeline)
+    pipe.device = _image_pipeline.device
+    pipe.plate_conf = plate_conf
+    pipe.reader_conf = reader_conf
+    pipe.plate_imgsz = _image_pipeline.plate_imgsz
+    pipe.reader_imgsz = _image_pipeline.reader_imgsz
+    pipe.crop_pad = _image_pipeline.crop_pad
+    pipe.min_plate_width = _image_pipeline.min_plate_width
+    pipe.use_tracking = True
+    pipe.read_interval = 3
+    pipe.locked_interval = 12
+    # Detector needs fresh tracker state per stream, so clone YOLO wrapper with same weights
+    from ultralytics import YOLO
+    from thai_alpr.tracker import PlateVoteTracker
+
+    pipe.detector = YOLO(DETECTOR_WEIGHTS)
+    pipe.reader = _image_pipeline.reader
+    pipe.vote_tracker = PlateVoteTracker(window_size=25)
+    pipe.frame_idx = 0
+    pipe.total_logged = 0
+    pipe.log_dir = None
+    pipe._csv_path = None
+    pipe._jsonl_path = None
+    pipe._crops_dir = None
+    return pipe
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    global _image_pipeline, _renderer
+    _image_pipeline = ThaiALPRPipeline(
+        detector_weights=DETECTOR_WEIGHTS,
+        reader_weights=READER_WEIGHTS,
+        device=DEVICE,
+        use_tracking=False,
+        log_dir=None,
+    )
+    _renderer = ThaiPlateRenderer()
+    yield
+
+
+app = FastAPI(
+    title="Thai License Plate & Province ALPR API",
+    description=(
+        "Real-time 2-Stage YOLO Thai License Plate & Province Recognition API "
+        "(no generic OCR). Supports single images, video files, real-time WebSocket "
+        "streaming, and MJPEG streams."
+    ),
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/health")
+def health() -> Dict[str, Any]:
+    assert _image_pipeline is not None
+    return {
+        "status": "ok",
+        "device": _image_pipeline.device,
+        "detector": DETECTOR_WEIGHTS,
+        "reader": READER_WEIGHTS,
+        "num_reader_classes": len(_image_pipeline.reader.names),
+    }
+
+
+@app.post("/detect/image")
+async def detect_image(
+    file: UploadFile = File(..., description="Image file (JPG, PNG, WEBP)"),
+    plate_conf: float = Query(0.35, ge=0.05, le=0.95, description="Plate detection confidence threshold"),
+    reader_conf: float = Query(0.25, ge=0.05, le=0.95, description="Character & province confidence threshold"),
+    annotated: bool = Query(False, description="If true, return annotated JPEG image directly"),
+    include_image: bool = Query(False, description="If true, include base64 annotated JPEG in JSON"),
+):
+    assert _image_pipeline is not None and _renderer is not None
+    raw = await file.read()
+    img = _decode_image_bytes(raw)
+
+    t0 = time.perf_counter()
+    with _infer_lock:
+        _image_pipeline.plate_conf = plate_conf
+        _image_pipeline.reader_conf = reader_conf
+        dets = _image_pipeline.process_frame(img)
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+
+    if annotated:
+        vis = _renderer.draw(img, dets, fps=1000.0 / max(1e-3, elapsed_ms), device=_image_pipeline.device, total_logged=len(dets))
+        ok, buf = cv2.imencode(".jpg", vis, [int(cv2.IMWRITE_JPEG_QUALITY), 90])
+        if not ok:
+            raise HTTPException(status_code=500, detail="Failed to encode annotated image.")
+        return Response(content=buf.tobytes(), media_type="image/jpeg")
+
+    payload: Dict[str, Any] = {
+        "count": len(dets),
+        "inference_ms": round(elapsed_ms, 2),
+        "device": _image_pipeline.device,
+        "detections": [_det_to_dict(d) for d in dets],
+    }
+
+    if include_image:
+        vis = _renderer.draw(img, dets, fps=1000.0 / max(1e-3, elapsed_ms), device=_image_pipeline.device, total_logged=len(dets))
+        ok, buf = cv2.imencode(".jpg", vis, [int(cv2.IMWRITE_JPEG_QUALITY), 88])
+        if ok:
+            payload["annotated_image_base64"] = base64.b64encode(buf.tobytes()).decode("ascii")
+
+    return JSONResponse(content=payload)
+
+
+@app.post("/detect/video")
+async def detect_video(
+    file: UploadFile = File(..., description="Video file (MP4, MOV, AVI)"),
+    plate_conf: float = Query(0.35, ge=0.05, le=0.95),
+    reader_conf: float = Query(0.25, ge=0.05, le=0.95),
+    frame_stride: int = Query(1, ge=1, le=10, description="Process every N-th frame for faster batch analysis"),
+):
+    suffix = Path(file.filename or "video.mp4").suffix or ".mp4"
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+            tmp.write(await file.read())
+            tmp_path = tmp.name
+
+        cap = cv2.VideoCapture(tmp_path)
+        if not cap.isOpened():
+            raise HTTPException(status_code=400, detail="Cannot open uploaded video file.")
+
+        pipe = _new_tracking_pipeline(plate_conf=plate_conf, reader_conf=reader_conf)
+        tracks: Dict[int, Dict[str, Any]] = {}
+        frames_processed = 0
+        raw_frame_idx = 0
+        t0 = time.perf_counter()
+
+        try:
+            while True:
+                ok, frame = cap.read()
+                if not ok:
+                    break
+                raw_frame_idx += 1
+                if raw_frame_idx % frame_stride != 0:
+                    continue
+
+                with _infer_lock:
+                    dets = pipe.process_frame(frame)
+                frames_processed += 1
+
+                for d in dets:
+                    if not d.plate_text:
+                        continue
+                    tid = d.track_id
+                    if tid not in tracks:
+                        tracks[tid] = {
+                            **_det_to_dict(d),
+                            "first_frame": raw_frame_idx,
+                            "last_frame": raw_frame_idx,
+                            "appearances": 1,
+                        }
+                    else:
+                        tracks[tid].update(_det_to_dict(d))
+                        tracks[tid]["last_frame"] = raw_frame_idx
+                        tracks[tid]["appearances"] += 1
+        finally:
+            cap.release()
+
+        total_s = max(1e-6, time.perf_counter() - t0)
+        return {
+            "frames_processed": frames_processed,
+            "processing_seconds": round(total_s, 3),
+            "avg_fps": round(frames_processed / total_s, 2),
+            "unique_plates": len(tracks),
+            "plates": list(tracks.values()),
+        }
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            os.remove(tmp_path)
+
+
+@app.websocket("/ws/stream")
+async def websocket_stream(
+    websocket: WebSocket,
+    plate_conf: float = 0.35,
+    reader_conf: float = 0.25,
+):
+    """Real-time WebSocket endpoint: send binary JPEG frames, receive JSON detections."""
+    await websocket.accept()
+    pipe = _new_tracking_pipeline(plate_conf=plate_conf, reader_conf=reader_conf)
+    try:
+        while True:
+            data = await websocket.receive_bytes()
+            arr = np.frombuffer(data, dtype=np.uint8)
+            frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+            if frame is None:
+                await websocket.send_json({"error": "Invalid JPEG frame"})
+                continue
+
+            t0 = time.perf_counter()
+            with _infer_lock:
+                dets = pipe.process_frame(frame)
+            elapsed_ms = (time.perf_counter() - t0) * 1000.0
+
+            await websocket.send_json({
+                "frame": pipe.frame_idx,
+                "inference_ms": round(elapsed_ms, 2),
+                "count": len(dets),
+                "detections": [_det_to_dict(d) for d in dets],
+            })
+    except WebSocketDisconnect:
+        return
+
+
+@app.get("/stream/mjpeg")
+def mjpeg_stream(
+    source: str = Query("0", description="Webcam index (0), video path, or RTSP URL"),
+    plate_conf: float = Query(0.35, ge=0.05, le=0.95),
+    reader_conf: float = Query(0.25, ge=0.05, le=0.95),
+):
+    """Live annotated MJPEG stream suitable for <img src='/stream/mjpeg?source=0' />."""
+    assert _renderer is not None
+    src: Any = int(source) if source.isdigit() else source
+    cap = cv2.VideoCapture(src)
+    if not cap.isOpened():
+        raise HTTPException(status_code=400, detail=f"Cannot open video source: {source}")
+
+    pipe = _new_tracking_pipeline(plate_conf=plate_conf, reader_conf=reader_conf)
+
+    def _gen() -> Generator[bytes, None, None]:
+        fps_ema = 0.0
+        try:
+            while True:
+                ok, frame = cap.read()
+                if not ok:
+                    break
+                t0 = time.perf_counter()
+                with _infer_lock:
+                    dets = pipe.process_frame(frame)
+                dt = max(1e-6, time.perf_counter() - t0)
+                inst_fps = 1.0 / dt
+                fps_ema = inst_fps if fps_ema == 0.0 else (0.85 * fps_ema + 0.15 * inst_fps)
+
+                vis = _renderer.draw(frame, dets, fps=fps_ema, device=pipe.device, total_logged=len(dets))
+                ok_enc, buf = cv2.imencode(".jpg", vis, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
+                if not ok_enc:
+                    continue
+                yield (
+                    b"--frame\r\n"
+                    b"Content-Type: image/jpeg\r\n\r\n" + buf.tobytes() + b"\r\n"
+                )
+        finally:
+            cap.release()
+
+    return StreamingResponse(_gen(), media_type="multipart/x-mixed-replace; boundary=frame")
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run("api:app", host="0.0.0.0", port=8000, reload=False)

@@ -40,7 +40,49 @@ python run_video.py --source car.jpg --save result.jpg
 python demo_test.py
 ```
 
+## การใช้งานแบบ API (FastAPI — REST + WebSocket + MJPEG)
+
+```bash
+source .venv/bin/activate
+
+# สตาร์ท API Server (พอร์ต 8000)
+uvicorn api:app --host 0.0.0.0 --port 8000
+
+# หรือใช้โหมดเร็ว (YOLOv8n HurricaneOD)
+ALPR_FAST=true uvicorn api:app --host 0.0.0.0 --port 8000
+```
+
+เปิด Swagger UI ทดสอบ API ได้ที่ `http://localhost:8000/docs`
+
+### Endpoints หลัก
+
+| Method | Path | คำอธิบาย |
+| :--- | :--- | :--- |
+| `GET` | `/health` | ตรวจสอบสถานะเซิร์ฟเวอร์, device (`mps`/`cuda`/`cpu`) และโมเดล |
+| `POST` | `/detect/image` | อัปโหลดรูปภาพ (`file`) คืนค่า JSON ป้าย + จังหวัด (ใส่ `?annotated=true` เพื่อรับรูปที่วาดกรอบแล้ว) |
+| `POST` | `/detect/video` | อัปโหลดวิดีโอ (`file`) ติดตามป้ายด้วย ByteTrack + โหวตข้ามเฟรม คืนสรุปรายการป้ายทั้งหมด |
+| `WS` | `/ws/stream` | Real-time WebSocket ส่งไบต์ภาพ JPEG เข้าไป รับผลตรวจจับ JSON กลับทันที |
+| `GET` | `/stream/mjpeg?source=0` | สตรีมวิดีโอ MJPEG พร้อมกรอบป้ายไทย (ใส่ใน `<img src="...">` ได้เลย) |
+
+ตัวอย่างการเรียกด้วย `curl`:
+
+```bash
+# ตรวจจับจากรูปภาพ (JSON)
+curl -X POST "http://localhost:8000/detect/image" \
+  -F "file=@car.jpg"
+
+# ตรวจจับจากรูปภาพและบันทึกรูปที่วาดกรอบแล้ว
+curl -X POST "http://localhost:8000/detect/image?annotated=true" \
+  -F "file=@car.jpg" --output result.jpg
+
+# ตรวจจับจากไฟล์วิดีโอ
+curl -X POST "http://localhost:8000/detect/video" \
+  -F "file=@traffic.mp4"
+```
+
 ## โครงสร้างไฟล์
+
+- `api.py` — FastAPI Server (REST `/detect/image`, `/detect/video`, WebSocket `/ws/stream`, MJPEG `/stream/mjpeg`)
 
 - `thai_alpr/pipeline.py` — เอนจิน 2-Stage YOLO + ByteTrack + CSV/JSONL/Crop Logger
 - `thai_alpr/mappings.py` — ตารางแปลงรหัสพยัญชนะ `A01–A44` และรหัสจังหวัดไทยทั้งหมด

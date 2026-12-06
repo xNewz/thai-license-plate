@@ -53,6 +53,12 @@ interface DemoDetection {
   char_conf: number;
   province_conf: number;
   plate_conf: number;
+  debug?: {
+    warp_method: string;
+    corners: number[][] | null;
+    warped_crop_base64: string | null;
+    enhanced_crop_base64: string | null;
+  };
 }
 
 interface DemoResult {
@@ -73,16 +79,29 @@ export default function HomePage() {
   const [result, setResult] = useState<DemoResult | null>(null);
   const [copiedJson, setCopiedJson] = useState(false);
   const [copiedSnippet, setCopiedSnippet] = useState(false);
+  const [canDebug, setCanDebug] = useState(process.env.NODE_ENV === "development");
+  const [debugMode, setDebugMode] = useState(false);
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
-    getSupabase()
-      .from("packages")
+    const sb = getSupabase();
+    sb.from("packages")
       .select("*")
       .order("sort_order", { ascending: true })
       .then(({ data }) => {
         if (data && data.length > 0) setPackages(data as PackageTier[]);
       });
+
+    sb.auth.getUser().then(({ data }) => {
+      if (!data.user) return;
+      sb.from("profiles")
+        .select("role")
+        .eq("id", data.user.id)
+        .single()
+        .then(({ data: prof }) => {
+          if (prof?.role === "admin") setCanDebug(true);
+        });
+    });
   }, []);
 
   function onFileChange(f: File | null) {
@@ -103,7 +122,8 @@ export default function HomePage() {
     try {
       const form = new FormData();
       form.append("file", file);
-      const res = await fetch(`${API_BASE_URL}/demo/detect`, {
+      const useDebug = canDebug && debugMode;
+      const res = await fetch(`${API_BASE_URL}/demo/detect${useDebug ? "?debug=true" : ""}`, {
         method: "POST",
         body: form,
       });
@@ -447,21 +467,34 @@ export default function HomePage() {
                 />
               </label>
 
-              <Button
-                onClick={runDemo}
-                disabled={!file || loading}
-                className="w-full h-10 font-semibold"
-              >
-                {loading ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" /> กำลังวิเคราะห์ป้ายทะเบียน...
-                  </>
-                ) : (
-                  <>
-                    <ImageIcon className="h-4 w-4" /> อ่านป้ายทะเบียน
-                  </>
+              <div className="flex items-center gap-2">
+                <Button
+                  onClick={runDemo}
+                  disabled={!file || loading}
+                  className="flex-1 h-10 font-semibold"
+                >
+                  {loading ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" /> กำลังวิเคราะห์ป้ายทะเบียน...
+                    </>
+                  ) : (
+                    <>
+                      <ImageIcon className="h-4 w-4" /> อ่านป้ายทะเบียน
+                    </>
+                  )}
+                </Button>
+                {canDebug && (
+                  <Button
+                    type="button"
+                    variant={debugMode ? "secondary" : "outline"}
+                    className="h-10 text-xs font-mono"
+                    onClick={() => setDebugMode((v) => !v)}
+                    title="Dev/Admin only: แสดงภาพป้ายที่ดัดตรง (Warped)"
+                  >
+                    Debug: {debugMode ? "ON" : "OFF"}
+                  </Button>
                 )}
-              </Button>
+              </div>
 
               {error && (
                 <Alert variant="destructive">
@@ -497,6 +530,7 @@ export default function HomePage() {
                   <div className="flex items-center justify-between gap-2">
                     <TabsList>
                       <TabsTrigger value="visual">ป้ายที่พบ ({result.count})</TabsTrigger>
+                      {canDebug && debugMode && <TabsTrigger value="debug">Debug Warp</TabsTrigger>}
                       <TabsTrigger value="json">Raw JSON</TabsTrigger>
                     </TabsList>
                     <Button
@@ -561,6 +595,60 @@ export default function HomePage() {
                       ))
                     )}
                   </TabsContent>
+
+                  {canDebug && debugMode && (
+                    <TabsContent value="debug" className="mt-4 space-y-3 flex-1">
+                      {result.detections.length === 0 ? (
+                        <div className="rounded-lg border border-border bg-background p-8 text-center text-sm text-muted-foreground">
+                          ไม่พบป้ายทะเบียน
+                        </div>
+                      ) : (
+                        result.detections.map((d, idx) => (
+                          <div
+                            key={idx}
+                            className="space-y-3 rounded-lg border border-border bg-background p-4"
+                          >
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="font-semibold text-foreground">
+                                #{idx + 1} {d.plate_text || "-"} · {d.province_th || "-"}
+                              </span>
+                              <Badge variant="outline" className="font-mono text-[10px]">
+                                {d.debug?.warp_method || "bbox"}
+                              </Badge>
+                            </div>
+                            <div className="grid gap-3 sm:grid-cols-2">
+                              {d.debug?.warped_crop_base64 && (
+                                <div className="space-y-1.5">
+                                  <p className="font-mono text-[10px] text-muted-foreground">
+                                    Warped / Cropped Plate
+                                  </p>
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={`data:image/jpeg;base64,${d.debug.warped_crop_base64}`}
+                                    alt="Warped Plate"
+                                    className="max-h-36 w-full rounded border border-border object-contain bg-black/40"
+                                  />
+                                </div>
+                              )}
+                              {d.debug?.enhanced_crop_base64 && (
+                                <div className="space-y-1.5">
+                                  <p className="font-mono text-[10px] text-emerald-400">
+                                    Enhanced (Faded Recovery)
+                                  </p>
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={`data:image/jpeg;base64,${d.debug.enhanced_crop_base64}`}
+                                    alt="Enhanced Plate"
+                                    className="max-h-36 w-full rounded border border-emerald-500/40 object-contain bg-black/40"
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </TabsContent>
+                  )}
 
                   <TabsContent value="json" className="mt-4 flex-1">
                     <pre className="max-h-72 overflow-auto rounded-lg border border-border bg-background p-4 font-mono text-xs text-muted-foreground">

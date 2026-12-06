@@ -31,6 +31,10 @@ class PlateDetection:
     province_code: str
     char_conf: float
     province_conf: float
+    warp_method: str = "bbox"
+    corners: Optional[List[List[int]]] = None
+    crop_bgr: Optional[np.ndarray] = None
+    enhanced_bgr: Optional[np.ndarray] = None
 
 
 def select_device(preferred: str = "auto") -> str:
@@ -370,6 +374,7 @@ class ThaiALPRPipeline:
                     best_score = cand_score
 
         # Province recovery for faded / dark / weathered plates via LAB CLAHE + sharpening
+        enhanced_used = None
         if not best.province_code:
             from .mappings import decode_province, is_province_class
 
@@ -383,8 +388,9 @@ class ThaiALPRPipeline:
                 best.province_th = p_th
                 best.province_en = p_en
                 best.province_conf = top_p.conf
+                enhanced_used = enh
 
-        return best
+        return best, enhanced_used
 
     def _log_detection(self, det: PlateDetection, crop: np.ndarray) -> None:
         if not self.log_dir or not self._csv_path or not self._jsonl_path or not self._crops_dir:
@@ -413,7 +419,7 @@ class ThaiALPRPipeline:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
         self.total_logged += 1
 
-    def process_frame(self, frame_bgr: np.ndarray) -> List[PlateDetection]:
+    def process_frame(self, frame_bgr: np.ndarray, return_debug: bool = False) -> List[PlateDetection]:
         self.frame_idx += 1
         if self.use_tracking:
             results = self.detector.track(
@@ -481,15 +487,23 @@ class ThaiALPRPipeline:
             )
 
             crop = None
+            enhanced_used = None
+            warp_method = "bbox"
+            corners_list = None
             if need_read:
                 # Enterprise 4-corner perspective warp when Stage-1 YOLO-Pose keypoints are available
                 if kpts is not None and len(kpts) >= 4:
-                    crop = _warp_from_corners(frame_bgr, kpts, pad_ratio=self.crop_pad)
+                    warped = _warp_from_corners(frame_bgr, kpts, pad_ratio=self.crop_pad)
+                    if warped is not None and warped.size > 0:
+                        crop = warped
+                        warp_method = "pose_4pt"
+                        corners_list = [[int(pt[0]), int(pt[1])] for pt in _order_corners(kpts[:4])]
                 if crop is None or crop.size == 0:
                     crop = self._crop_plate(frame_bgr, x1, y1, x2, y2)
+                    warp_method = "bbox"
                 if crop.size == 0:
                     continue
-                parsed = self._read_crop(crop)
+                parsed, enhanced_used = self._read_crop(crop)
                 smoothed = (
                     self.vote_tracker.update(tid_int, parsed, self.frame_idx)
                     if self.use_tracking
@@ -508,6 +522,10 @@ class ThaiALPRPipeline:
                 province_code=smoothed.province_code,
                 char_conf=smoothed.char_conf,
                 province_conf=smoothed.province_conf,
+                warp_method=warp_method,
+                corners=corners_list if return_debug else None,
+                crop_bgr=crop if return_debug else None,
+                enhanced_bgr=enhanced_used if return_debug else None,
             )
             detections.append(det)
 

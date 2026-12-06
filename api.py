@@ -56,7 +56,12 @@ _default_detector = (
     )
 )
 DETECTOR_WEIGHTS = os.getenv("ALPR_DETECTOR", _default_detector)
-READER_WEIGHTS = os.getenv("ALPR_READER", "models/plate_reader.pt")
+_default_reader = (
+    "models/plate_reader_v2.pt"
+    if Path("models/plate_reader_v2.pt").exists()
+    else "models/plate_reader.pt"
+)
+READER_WEIGHTS = os.getenv("ALPR_READER", _default_reader)
 DEVICE = os.getenv("ALPR_DEVICE", "auto")
 
 # Shared stateless image pipeline + renderer (protected by lock for thread safety)
@@ -65,8 +70,15 @@ _renderer: Optional[ThaiPlateRenderer] = None
 _infer_lock = threading.Lock()
 
 
-def _det_to_dict(det: PlateDetection) -> Dict[str, Any]:
-    return {
+def _encode_b64_jpg(img: Optional[np.ndarray], quality: int = 88) -> Optional[str]:
+    if img is None or img.size == 0:
+        return None
+    ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), quality])
+    return base64.b64encode(buf.tobytes()).decode("ascii") if ok else None
+
+
+def _det_to_dict(det: PlateDetection, include_debug: bool = False) -> Dict[str, Any]:
+    data: Dict[str, Any] = {
         "track_id": det.track_id,
         "plate_text": det.plate_text,
         "province_th": det.province_th,
@@ -82,6 +94,14 @@ def _det_to_dict(det: PlateDetection) -> Dict[str, Any]:
             "y2": det.bbox[3],
         },
     }
+    if include_debug:
+        data["debug"] = {
+            "warp_method": det.warp_method,
+            "corners": det.corners,
+            "warped_crop_base64": _encode_b64_jpg(det.crop_bgr),
+            "enhanced_crop_base64": _encode_b64_jpg(det.enhanced_bgr),
+        }
+    return data
 
 
 def _decode_image_bytes(raw: bytes) -> np.ndarray:
@@ -190,6 +210,7 @@ def health() -> Dict[str, Any]:
 async def demo_detect_image(
     request: Request,
     file: UploadFile = File(..., description="Public playground image (rate limited)"),
+    debug: bool = Query(False, include_in_schema=False),
 ):
     """Public rate-limited demo endpoint for the landing page live playground."""
     assert _image_pipeline is not None and _renderer is not None
@@ -202,7 +223,7 @@ async def demo_detect_image(
     with _infer_lock:
         _image_pipeline.plate_conf = 0.35
         _image_pipeline.reader_conf = 0.25
-        dets = _image_pipeline.process_frame(img)
+        dets = _image_pipeline.process_frame(img, return_debug=debug)
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
     vis = _renderer.draw(img, dets, fps=1000.0 / max(1e-3, elapsed_ms), device=_image_pipeline.device, total_logged=len(dets))
@@ -213,7 +234,7 @@ async def demo_detect_image(
         "count": len(dets),
         "inference_ms": round(elapsed_ms, 2),
         "device": _image_pipeline.device,
-        "detections": [_det_to_dict(d) for d in dets],
+        "detections": [_det_to_dict(d, include_debug=debug) for d in dets],
         "annotated_image_base64": b64,
     })
 
@@ -231,6 +252,7 @@ async def detect_image(
     reader_conf: float = Query(0.25, ge=0.05, le=0.95, description="Character & province confidence threshold"),
     annotated: bool = Query(False, description="If true, return annotated JPEG image directly"),
     include_image: bool = Query(False, description="If true, include base64 annotated JPEG in JSON"),
+    debug: bool = Query(False, include_in_schema=False),
     auth: AuthContext = Depends(require_image_api_key),
 ):
     assert _image_pipeline is not None and _renderer is not None
@@ -241,7 +263,7 @@ async def detect_image(
     with _infer_lock:
         _image_pipeline.plate_conf = plate_conf
         _image_pipeline.reader_conf = reader_conf
-        dets = _image_pipeline.process_frame(img)
+        dets = _image_pipeline.process_frame(img, return_debug=debug)
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
     background_tasks.add_task(
@@ -266,7 +288,7 @@ async def detect_image(
         "inference_ms": round(elapsed_ms, 2),
         "device": _image_pipeline.device,
         "quota_remaining": max(0, auth.quota_limit - auth.quota_used - 1) if not auth.is_local_bypass else None,
-        "detections": [_det_to_dict(d) for d in dets],
+        "detections": [_det_to_dict(d, include_debug=debug) for d in dets],
     }
 
     if include_image:
